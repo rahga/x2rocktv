@@ -131,13 +131,20 @@ class AlarmsViewModel @Inject constructor(
         .map { AlarmRoom(it, household.playerName(it)) }
         .sortedBy { it.name }
 
-    fun startNew() { _draft.value = AlarmDraft() }
+    /** Moved by each draft opened, so a create that lands late closes only its own (P-85). */
+    private var drafts = 0
+
+    fun startNew() {
+        drafts++
+        _draft.value = AlarmDraft()
+    }
 
     /** Open alarm [id] to change it, on its summary, as it was read. */
     fun startEdit(id: Int) {
         val alarm = read.firstOrNull { it.id == id } ?: return
         val (hour, minute) = alarm.time.split(':').map { it.toIntOrNull() ?: 0 }.let { it.getOrElse(0) { 0 } to it.getOrElse(1) { 0 } }
         disarmRemove()
+        drafts++
         _draft.value = AlarmDraft(
             step = AlarmDraft.Step.CONFIRM,
             room = AlarmRoom(alarm.roomUuid, roomName(alarm.roomUuid)),
@@ -277,6 +284,7 @@ class AlarmsViewModel @Inject constructor(
         if (createJob?.isActive == true) return _notice.post(STILL_SAVING)
         val d = _draft.value ?: return
         val room = d.room ?: return
+        val opened = drafts
         val alarm = Alarm(
             id = 0,
             startTime = "${d.time}:00",
@@ -290,8 +298,8 @@ class AlarmsViewModel @Inject constructor(
         createJob = viewModelScope.launch {
             runCatching { household.createAlarm(alarm) }
                 .onSuccess {
-                    // Not an alarm opened to change since: only a new one is this one (P-85).
-                    if (_draft.value?.editing == null) _draft.value = null
+                    // Not a draft opened since, to change an alarm or make another: only this one (P-85).
+                    if (drafts == opened) _draft.value = null
                     load()
                     onDone()
                 }

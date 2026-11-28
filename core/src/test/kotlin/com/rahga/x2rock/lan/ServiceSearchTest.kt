@@ -373,6 +373,18 @@ class ServiceSearchTest {
     }
 
     /**
+     * Nor is the service list built without it: kept, one unreachable moment left every signed-in
+     * service out of Search and Music Services for the session.
+     */
+    @Test fun `a failed sign-ins read leaves the signed-in services to be listed later`() = runBlocking {
+        captureFailure = java.net.ConnectException("Connection refused")
+        connected()
+        assertNull("nothing signed in without the read", household.searchableServices().firstOrNull { it.service.id == QOBUZ })
+        captureFailure = null
+        assertTrue("Qobuz, once the sign-ins can be read", household.searchableServices().any { it.service.id == QOBUZ })
+    }
+
+    /**
      * A service the household is known to have — here YouTube Music, by a favourite captured off the
      * office household — that cannot be searched from here is named, so the screens can say so rather
      * than leave it absent (owner, 2026-10-25). Apple Music, reached another way, is not among them.

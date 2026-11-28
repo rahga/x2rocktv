@@ -50,6 +50,7 @@ class AlarmsViewModelTest {
     @Volatile private var gone = false
     /** While set, UpdateAlarm answers only once it is counted down: a write still out. */
     @Volatile private var holdUpdate: java.util.concurrent.CountDownLatch? = null
+    @Volatile private var holdCreate: java.util.concurrent.CountDownLatch? = null
 
     @Before fun setUp() = runBlocking {
         fake = FakePlayer().also { it.start() }
@@ -67,9 +68,12 @@ class AlarmsViewModelTest {
                         "DestroyAlarm" -> if (gone) return MockResponse().setResponseCode(500)
                             .setBody(FakePlayer.fixtureText("DestroyAlarm.gone.fault800.xml"))
                             else FakePlayer.fixtureText("DestroyAlarm.reply.xml")
-                        "CreateAlarm" -> if (duplicate) return MockResponse().setResponseCode(500)
-                            .setBody(FakePlayer.fixtureText("CreateAlarm.fault801.xml"))
-                            else FakePlayer.fixtureText("CreateAlarm.reply.xml")
+                        "CreateAlarm" -> {
+                            holdCreate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                            if (duplicate) return MockResponse().setResponseCode(500)
+                                .setBody(FakePlayer.fixtureText("CreateAlarm.fault801.xml"))
+                            FakePlayer.fixtureText("CreateAlarm.reply.xml")
+                        }
                         "GetTimeNow" -> FakePlayer.fixtureText("GetTimeNow.xml")
                         "GetTimeZone" -> FakePlayer.fixtureText("GetTimeZone.xml")
                         "Browse" -> FakePlayer.fixtureText("Browse.FV2.xml")
@@ -220,6 +224,28 @@ class AlarmsViewModelTest {
         withTimeout(5_000) { while (requests.count { it.first == "ListAlarms" } == reads) delay(20) }
         delay(300)
         assertEquals("the alarm opened since is still open", 33, viewModel.draft.value?.editing?.id)
+    }
+
+    /** The same for a new alarm: Create, Back while it is out, and another new one begun (P-85). */
+    @Test fun `a create landing late leaves a new alarm begun since`() = runBlocking<Unit> {
+        ready()
+        val held = java.util.concurrent.CountDownLatch(1)
+        holdCreate = held
+        viewModel.startNew()
+        viewModel.chooseRoom(viewModel.rooms().first { it.playerId == playerId })
+        viewModel.chooseTime(6, 30)
+        viewModel.chooseRecurrence("WEEKDAYS")
+        requests.clear()
+        viewModel.create()
+        withTimeout(5_000) { while (requests.none { it.first == "CreateAlarm" }) delay(20) }
+        viewModel.back()
+        viewModel.startNew()
+        viewModel.chooseRoom(viewModel.rooms().first { it.playerId == playerId })
+        val reads = requests.count { it.first == "ListAlarms" }
+        held.countDown()
+        withTimeout(5_000) { while (requests.count { it.first == "ListAlarms" } == reads) delay(20) }
+        delay(300)
+        assertEquals("the alarm begun since is still open", playerId, viewModel.draft.value?.room?.playerId)
     }
 
     /** Remove takes two presses; the second deletes that alarm. */

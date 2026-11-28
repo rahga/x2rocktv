@@ -190,7 +190,12 @@ class QueueViewModel @Inject constructor(
                     if (!played) _notice.post(TRACK_GONE)
                     load(quiet = true)
                 }
-                .onFailure { _notice.failure("play that track", it) }
+                .onFailure {
+                    _notice.failure("play that track", it)
+                    // A read after a failure too: the screen waits on one to settle the press's focus,
+                    // and left waiting, the next unrelated read moved focus for a press long gone.
+                    load(quiet = true)
+                }
         }
     }
 

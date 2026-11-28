@@ -769,9 +769,11 @@ class SonosHousehold(
             // And what this attempt opened goes with it: a player that took the handshake and then
             // stalled `getGroups` (Dining Room's Symfonisk, for two minutes once) was pooled still,
             // and every later attempt reused the hung socket at a reply timeout each, until the
-            // ping evicted it (P-59). Not when the attempt tore down already, or the session is not
-            // its own, or the player answered and refused: a refusal is the switch, not the socket.
-            if (!ownTeardown && !refused && e !is HouseholdChoiceNeeded) teardown()
+            // ping evicted it (P-59). Only for a reply that never came: a refusal is the switch, not
+            // the socket, and a socket that *died* is its loss's to handle — torn down here first, the
+            // pool was empty when the loss arrived, so it started no reconnect and a first connect sat
+            // on the error for good. Nor when the attempt tore down already.
+            if (!ownTeardown && e is ReplyTimeoutException) teardown()
             _state.update {
                 it.copy(
                     connected = false,
@@ -1362,16 +1364,11 @@ class SonosHousehold(
         val hostname = hostnameOf(coordinator)
         // The sign-ins first: Apple Music's is read from them, and a household whose service list
         // cannot be read (UPnP off, a speaker that does not answer) still has them.
-        val accounts = try {
-            sessionAccounts(session)
-        } catch (e: CancellationException) {
-            // A caller that left is not a capture that failed: it says nothing about which
-            // accounts the household has. Degrading here cached anonymous services for the whole
-            // session, as a first search replaced by another did (outside review, 2026-10-08).
-            throw e
-        } catch (e: Exception) {
-            emptyList()
-        }
+        // A caller that left is not a capture that failed: it says nothing about which accounts the
+        // household has. Degrading here cached anonymous services for the whole session, as a first
+        // search replaced by another did (outside review, 2026-10-08).
+        val read = catching { sessionAccounts(session) }
+        val accounts = read.getOrDefault(emptyList())
         val answer = upnp.listAvailableServices(hostname)
         val services = parseServices(answer.descriptors, answer.types)
         if (generation == session) catalogue = services
@@ -1383,7 +1380,9 @@ class SonosHousehold(
         // which takes the household's token only from the speakers ([UNSEARCHABLE]).
         linkedServices(services, accounts, household)
             .filterNot { it.service.id in UNSEARCHABLE && it.service.id !in servicePages?.onlyHere.orEmpty() }
-            .also { if (generation == session) searchable = it }
+            // A read that failed is not kept (P-110), and neither is the list built without it: kept,
+            // one unreachable moment dropped every signed-in service from Search for the session.
+            .also { if (generation == session && read.isSuccess) searchable = it }
     }
 
     /** Every service the speakers offer, read with [searchable], for naming the ones it leaves out. */

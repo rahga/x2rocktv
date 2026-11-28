@@ -8,6 +8,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -60,7 +62,7 @@ class LossDuringSetupTest {
     @Test(timeout = 20_000) fun `a cancelled connect leaves no error behind`() = runBlocking {
         fake.holdRepliesTo("getGroups")
         val connecting = async(Dispatchers.IO) { household.connect(fake.seed) }
-        fake.awaitCommand("getGroups", 5_000)
+        withTimeout(5_000) { while (fake.commandsNamed("getGroups") == 0) delay(20) }
         household.disconnect()
         fake.releaseReplies()
         withTimeout(5_000) { connecting.await() }
@@ -189,5 +191,22 @@ class LossDuringSetupTest {
         val opened = fake.socketsOpenedTo(fake.id)
         household.connectTo(fake, 10_000)
         assertTrue("the next attempt reused the stalled socket", fake.socketsOpenedTo(fake.id) > opened)
+    }
+
+    /**
+     * The seed's socket dying during a first connect's setup is a loss, not a stall: the reconnect
+     * the loss starts brings the household back. The attempt's own teardown (P-59, for a stalled
+     * reply) used to empty the pool when the failed command beat the loss to it, and the loss then
+     * found its socket gone and started nothing: "Couldn't reach the Sonos speakers" until Retry.
+     */
+    @Test(timeout = 30_000) fun `a seed lost during a first connect is reconnected to`() = runBlocking {
+        fake.holdRepliesTo("getGroups")
+        val attempt = launch { runCatching { household.connect(fake.seed) } }
+        withTimeout(5_000) { while (fake.commandsNamed("getGroups") == 0) delay(20) }
+        fake.dropConnection()
+        fake.releaseReplies()
+        attempt.join()
+        val state = withTimeoutOrNull(15_000) { household.state.first { it.connected } }
+        assertTrue("left on ${household.state.value.error} with nothing reconnecting", state != null)
     }
 }

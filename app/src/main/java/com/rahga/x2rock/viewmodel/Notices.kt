@@ -48,6 +48,8 @@ class TransientNotice(private val scope: CoroutineScope) {
         failureNotice(what, e)?.let(::post)
     }
 
+    /** Synchronized: the shared line is posted to from the main thread and the application's scope alike. */
+    @Synchronized
     fun post(message: String) {
         _text.value = message
         // A newer message restarts the clock, so it is never cut short by an older one's.
