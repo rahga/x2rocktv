@@ -164,13 +164,6 @@ private fun trackCaption(label: String, title: String?, artist: String?): String
 }
 
 /**
- * The rating shown while the new track's is read: the last one's buttons, unselected, while the same
- * room moves on to another track with an id, and none otherwise. Cleared, the buttons left on every
- * track change, and a Ban or thumbs-down — which skips by design — took the focused button, and focus,
- * out of the pane on the press itself (P-78, 2026-10-23). The read that lands settles it, and takes
- * the buttons away only where the new track cannot be rated.
- */
-/**
  * A room's disconnected bonded speakers in words, from each one's `channelMap`: "Left Surround
  * Speaker Disconnected", "Sub Disconnected", "Surround Speakers and Sub Disconnected". Named by the
  * channel it plays, which is how the Sonos app's setup names them too; a channel map nobody has
@@ -183,11 +176,7 @@ internal fun offlineSpeakersLine(channels: List<Set<String>>): String {
         listOf("Surround Speakers") + (names - LEFT_SURROUND - RIGHT_SURROUND)
     else names
     val counted = merged.groupingBy { it }.eachCount().map { (name, n) -> if (n > 1) "$n ${name}s" else name }
-    val joined = when (counted.size) {
-        1 -> counted[0]
-        else -> counted.dropLast(1).joinToString(", ") + " and " + counted.last()
-    }
-    return "$joined Disconnected"
+    return "${joinedWithAnd(counted)} Disconnected"
 }
 
 private const val LEFT_SURROUND = "Left Surround Speaker"
@@ -203,6 +192,13 @@ private fun bondedSpeakerName(channels: Set<String>): String = when (channels) {
     else -> "Bonded Speaker"
 }
 
+/**
+ * The rating shown while the new track's is read: the last one's buttons, unselected, while the same
+ * room moves on to another track with an id, and none otherwise. Cleared, the buttons left on every
+ * track change, and a Ban or thumbs-down — which skips by design — took the focused button, and focus,
+ * out of the pane on the press itself (P-78, 2026-10-23). The read that lands settles it, and takes
+ * the buttons away only where the new track cannot be rated.
+ */
 internal fun ratingWhileReading(
     last: Pair<String, SonosHousehold.RatingState>?,
     groupId: String?,
@@ -317,7 +313,7 @@ class PlayerViewModel @Inject constructor(
                 PlayerUiState(
                     groupName = groupName,
                     isLoading = householdState.error == null && !householdState.connected,
-                    error = householdState.error?.let { plainConnectionProblem(it, householdState.householdChoices.isNotEmpty()) },
+                    error = householdState.plainError(),
                     // Household-wide, so known before any one room has said anything.
                     upnpOff = householdState.upnpOff,
                 )
@@ -371,7 +367,7 @@ class PlayerViewModel @Inject constructor(
                         }
                         .orEmpty(),
                     isLoading = false,
-                    error = householdState.error?.let { plainConnectionProblem(it, householdState.householdChoices.isNotEmpty()) },
+                    error = householdState.plainError(),
                 )
             }
         }.combine(_sleepEndsAt) { state, endsAt ->
@@ -941,11 +937,11 @@ class PlayerViewModel @Inject constructor(
     /**
      * [groupId] is the room panel's room, which the panel names: the panel follows its room on its
      * own, and its Sleep row sent to this view model's room instead, which a party's split could
-     * leave on another (P-71). The pane's own button sends to the room it shows.
+     * leave on another (P-71).
      */
-    fun setSleepTimer(minutes: Int, groupId: String? = _groupId.value) = changeSleepTimer(groupId, minutes, "set the sleep timer")
+    fun setSleepTimer(minutes: Int, groupId: String?) = changeSleepTimer(groupId, minutes, "set the sleep timer")
 
-    fun cancelSleepTimer(groupId: String? = _groupId.value) = changeSleepTimer(groupId, null, "cancel the sleep timer")
+    fun cancelSleepTimer(groupId: String?) = changeSleepTimer(groupId, null, "cancel the sleep timer")
 
     private fun changeSleepTimer(groupId: String?, minutes: Int?, what: String) {
         groupId ?: return

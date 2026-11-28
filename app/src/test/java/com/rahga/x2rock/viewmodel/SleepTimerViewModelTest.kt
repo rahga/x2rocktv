@@ -115,9 +115,9 @@ class SleepTimerViewModelTest {
     /** Setting goes over UPnP; what shows afterwards is the speaker's own report, and nothing is read. */
     @Test fun `setting and cancelling send the timer and read nothing back`() = runBlocking<Unit> {
         viewModel.selectGroup(groupId, "Room")
-        viewModel.setSleepTimer(45)
+        viewModel.setSleepTimer(45, groupId)
         withTimeout(5_000) { while (configured.isEmpty()) delay(20) }
-        viewModel.cancelSleepTimer()
+        viewModel.cancelSleepTimer(groupId)
         withTimeout(5_000) { while (configured.size < 2) delay(20) }
         assertEquals(listOf("00:45:00", ""), configured.toList())
         delay(300)

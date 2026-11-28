@@ -1,5 +1,6 @@
 package com.rahga.x2rock.viewmodel
 
+import com.rahga.x2rock.lan.HouseholdState
 import com.rahga.x2rock.lan.AUTHENTICATION_REQUIRED
 import com.rahga.x2rock.lan.ReplyTimeoutException
 import com.rahga.x2rock.lan.SonosCommandException
@@ -120,6 +121,8 @@ internal fun plainRefusal(detail: String): String = when (detail.substringBefore
  * screen. It goes to the beta report instead, redacted. Authentication being on, and a choice between
  * two systems, are already worded for the viewer and pass through.
  */
+internal fun HouseholdState.plainError(): String? = error?.let { plainConnectionProblem(it, householdChoices.isNotEmpty()) }
+
 internal fun plainConnectionProblem(error: String, choosing: Boolean): String =
     if (error == AUTHENTICATION_REQUIRED || choosing) error
     else "Couldn't reach the Sonos speakers. Check this device is on the same network as them, then retry."
@@ -133,3 +136,7 @@ internal const val FIXED_VOLUME = "This speaker's volume is fixed. Change it on 
 internal const val AUTHENTICATION_ON =
     "this system requires authentication. Turn it off in the Sonos app: " +
         "Account > Privacy and Security > Connection Security"
+
+/** "A", "A and B", "A, B and C": a list as a sentence names it. */
+internal fun joinedWithAnd(names: List<String>): String =
+    if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()

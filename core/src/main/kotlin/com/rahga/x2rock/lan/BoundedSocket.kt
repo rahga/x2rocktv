@@ -1,10 +1,14 @@
 package com.rahga.x2rock.lan
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.io.Closeable
 import java.io.IOException
 import java.net.Socket
 
@@ -34,3 +38,12 @@ internal suspend fun <T> Socket.within(millis: Long, block: (Socket) -> T): T = 
         closer.cancel()
     }
 }
+
+/**
+ * Closes [closeable] when this scope is cancelled, or when the returned job is: a blocking `accept`
+ * hears nothing of a cancellation, and closing its listener is what ends it. Started undispatched, so
+ * it is in place before the caller blocks, and launched rather than left to a completion handler,
+ * which runs only once the blocked body has returned — too late to end it (P-46).
+ */
+internal fun CoroutineScope.closeOnCancel(closeable: Closeable): Job =
+    launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { runCatching { closeable.close() } } }

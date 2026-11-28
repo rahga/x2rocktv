@@ -1,13 +1,11 @@
 package com.rahga.x2rock.smapi
 
+import com.rahga.x2rock.lan.closeOnCancel
 import com.rahga.x2rock.lan.within
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.DatagramSocket
@@ -77,7 +75,7 @@ object AccountCapture {
             // this thread, and the service lock above it, for the whole deadline. A child is
             // cancelled the moment its parent is, while the parent's own completion waits for
             // this blocked body to return — which is why a completion handler closed it too late (P-46).
-            val letGo = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { runCatching { server.close() } } }
+            val letGo = closeOnCancel(server)
             val localIp = localIpToward(playerIp)
             val callback = "<http://$localIp:${server.localPort}/notify>"
             val sid = subscribe(playerIp, playerPort, callback) ?: run { letGo.cancel(); return null }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.rahga.x2rock.store.PendingRoomDeepLink
 import com.rahga.x2rock.store.Preset
@@ -115,7 +116,8 @@ class FavoritesViewModel @Inject constructor(
                     bringBack(preset)
                 } catch (e: Throwable) {
                     // While this screen lives its own guard says it, where the viewer is.
-                    if (cleared) shared.failure(what, e)
+                    // Once it has gone (its scope cancelled), a preset still running says its own.
+                    if (!viewModelScope.isActive) shared.failure(what, e)
                     throw e
                 }
             }.await()
@@ -151,13 +153,6 @@ class FavoritesViewModel @Inject constructor(
         return joining.first()
     }
 
-    /** Set once this screen has gone, so a preset still running says its own failure. */
-    @Volatile private var cleared = false
-
-    override fun onCleared() {
-        cleared = true
-        super.onCleared()
-    }
 
     /**
      * Two presses of Menu, as the queue's Clear is two: the first arms and says so, the second

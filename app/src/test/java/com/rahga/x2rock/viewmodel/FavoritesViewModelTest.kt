@@ -143,9 +143,9 @@ class FavoritesViewModelTest {
         assertEquals(12, fake.lastCommandBody("setVolume")!!.get("volume").asInt)
         assertEquals("84", fake.lastCommandBody("loadFavorite")!!.get("favoriteId").asString)
         withTimeout(5_000) { while (!done) kotlinx.coroutines.delay(20) }
-        assertEquals("then to the room it forms", leader, roomLink.roomId.value)
+        assertEquals("then to the room it forms", leader, roomLink.request.value?.roomId)
         // Selected, not shown: going there is the Stay pin's to say, through `onDone` (2026-10-23).
-        assertFalse("the room link went there itself, past the pin", roomLink.navigates())
+        assertFalse("the room link went there itself, past the pin", roomLink.request.value!!.navigate)
     }
 
     /** Menu twice: the first press only arms, so one stray press never loses a preset. */
@@ -207,7 +207,7 @@ class FavoritesViewModelTest {
 
         fake.awaitCommand("loadFavorite", 10_000)
         assertEquals("84", fake.lastCommandBody("loadFavorite")!!.get("favoriteId").asString)
-        withTimeout(5_000) { roomLink.roomId.first { it == kitchen } }
+        withTimeout(5_000) { roomLink.request.first { it?.roomId == kitchen } }
     }
 
     /**
@@ -292,7 +292,7 @@ class FavoritesViewModelTest {
         withTimeout(5_000) { while (!done) kotlinx.coroutines.delay(20) }
         assertEquals("Guest TV was regrouped", 0, fake.commandsNamed("modifyGroupMembers"))
         // Carried to the home screen, where the preset goes: this screen and its notice are left behind.
-        val said = roomLink.takeNotice()!!
+        val said = roomLink.request.value?.notice!!
         assertTrue(said, said.startsWith("Left out Guest TV"))
     }
 
@@ -324,8 +324,8 @@ class FavoritesViewModelTest {
 
         fake.awaitCommand("loadFavorite", 10_000)
         assertEquals(0, fake.commandsNamed("modifyGroupMembers"))
-        withTimeout(5_000) { roomLink.roomId.first { it != null } }
-        val said = roomLink.takeNotice()!!
+        withTimeout(5_000) { roomLink.request.first { it != null } }
+        val said = roomLink.request.value?.notice!!
         assertTrue(said, said.startsWith("Left out Guest TV"))
     }
 

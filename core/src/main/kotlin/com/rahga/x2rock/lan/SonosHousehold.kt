@@ -51,7 +51,6 @@ import com.rahga.x2rock.smapi.linkedServices
 import com.rahga.x2rock.smapi.parseServices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -557,13 +556,7 @@ class SonosHousehold(
                 replacing.cancelAndJoin()
                 teardown()
             }
-            try {
-                establish(seed)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                answer.completeExceptionally(e)
-            }
+            catching { establish(seed) }.onFailure { answer.completeExceptionally(it) }
         }.apply { invokeOnCompletion { answer.complete(Unit) } }
         return answer
     }
@@ -617,10 +610,8 @@ class SonosHousehold(
                 // Bounded: the client has no call timeout and a zero read timeout, so a
                 // host that accepts the TCP connect and then says nothing would hang here
                 // forever and discovery would never be reached.
-                val reachable = runCatching {
-                    withTimeout(PROBE_TIMEOUT_MILLIS) { socketForHostname(hostname) }
-                }.onFailure { if (it is CancellationException && it !is TimeoutCancellationException) throw it }.isSuccess
-                if (reachable) return remembered to true
+                val reachable = catching { withTimeoutOrNull(PROBE_TIMEOUT_MILLIS) { socketForHostname(hostname) } }
+                if (reachable.getOrNull() != null) return remembered to true
                 addressBook.forget(hostname)
             }
         }
@@ -1111,11 +1102,10 @@ class SonosHousehold(
      * the queue is not its source. A name cannot say which of two tracks of one name plays — a
      * classical album's "I. Allegro", a song queued twice — and the slot can (P-63).
      */
-    suspend fun queueSlot(groupId: String): Int? {
-        val hostname = coordinatorHostname(groupId)
-        if (!upnp.mediaInfo(hostname).playingFromQueue) return null
-        return upnp.currentTrackNumber(hostname)
-    }
+    suspend fun queueSlot(groupId: String): Int? = slotOn(coordinatorHostname(groupId))
+
+    private suspend fun slotOn(hostname: String): Int? =
+        if (upnp.mediaInfo(hostname).playingFromQueue) upnp.currentTrackNumber(hostname) else null
 
     /** For the live suite, which must put a room's source back as it found it. */
     internal suspend fun mediaInfo(groupId: String): MediaInfo = upnp.mediaInfo(coordinatorHostname(groupId))
@@ -1410,9 +1400,14 @@ class SonosHousehold(
     suspend fun unreachableServices(): List<Service> {
         val listed = searchableServices().map { it.service.id }.toSet()
         val all = catalogue ?: return emptyList()
+        val (favorites, history) = coroutineScope {
+            val favorites = async { catching { favorites() }.getOrNull()?.items.orEmpty() }
+            val history = async { catching { history() }.getOrDefault(emptyList()) }
+            favorites.await() to history.await()
+        }
         val known = buildSet {
-            catching { favorites() }.getOrNull()?.items?.forEach { favorite -> favorite.service?.id?.let(::add) }
-            catching { history() }.getOrDefault(emptyList()).forEach { item -> item.id.serviceId?.let(::add) }
+            favorites.forEach { favorite -> favorite.service?.id?.let(::add) }
+            history.forEach { item -> item.id.serviceId?.let(::add) }
             keptAccounts?.forEach { add(it.serviceId.toString()) }
         }
         return all.filter { it.id in known && it.id !in listed && it.id != AppleMusic.SERVICE_ID }
@@ -1705,8 +1700,7 @@ class SonosHousehold(
      * nearest honest reading. With the queue playing from a standstill the track reads 0, which
      * puts it at the front.
      */
-    private suspend fun nextSlot(hostname: String): Int =
-        if (upnp.mediaInfo(hostname).playingFromQueue) upnp.currentTrackNumber(hostname) + 1 else 0
+    private suspend fun nextSlot(hostname: String): Int = slotOn(hostname)?.plus(1) ?: 0
 
     /**
      * Play [item] in [groupId] again, in place of what it is playing.

@@ -2,10 +2,13 @@ package com.rahga.x2rock.smapi
 
 import com.rahga.x2rock.lan.allNamed
 import com.rahga.x2rock.lan.awaitReply
+import com.rahga.x2rock.lan.bool
+import com.rahga.x2rock.lan.catching
 import com.rahga.x2rock.lan.descendants
 import com.rahga.x2rock.lan.firstChildNamed
 import com.rahga.x2rock.lan.firstNamed
 import com.rahga.x2rock.lan.localTag
+import com.rahga.x2rock.lan.string
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
@@ -141,7 +144,7 @@ fun parseShelves(json: String): List<Shelf> {
 
 private fun shelf(v: JsonElement): Shelf? {
     val view = v.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-    val title = view.getAsJsonObject("content")?.getAsJsonObject("container")?.str("name") ?: return null
+    val title = view.getAsJsonObject("content")?.getAsJsonObject("container")?.string("name") ?: return null
     val items = view.getAsJsonArray("items")?.mapNotNull { runCatching { shelfItem(it) }.getOrNull() }.orEmpty()
     return Shelf(title, items).takeIf { items.isNotEmpty() }
 }
@@ -149,12 +152,12 @@ private fun shelf(v: JsonElement): Shelf? {
 private fun shelfItem(i: JsonElement): Item? {
     val item = i.takeIf { it.isJsonObject }?.asJsonObject ?: return null
     val policies = item.getAsJsonObject("browsePolicies")
-    val playable = policies?.get("canPlay")?.takeIf { it.isJsonPrimitive }?.asBoolean
-    val enumerable = policies?.get("canEnumerate")?.takeIf { it.isJsonPrimitive }?.asBoolean
+    val playable = policies?.bool("canPlay")
+    val enumerable = policies?.bool("canEnumerate")
     val c = item.getAsJsonObject("content")?.getAsJsonObject("container") ?: return null
-    val id = item.getAsJsonObject("id")?.str("objectId") ?: return null
+    val id = item.getAsJsonObject("id")?.string("objectId") ?: return null
     // `trackList.program`: a station, played as the room's source like any SMAPI program.
-    val type = c.str("type")?.substringAfterLast('.')
+    val type = c.string("type")?.substringAfterLast('.')
     val leaf = type in SHELF_LEAF_TYPES
     // Browse Radio's rows — Music, News & Talk, Sports, Locations — play nothing and open:
     // their ids (`/stations/en-US/US/…`) are ones SMAPI's getMetadata answers, anonymously,
@@ -165,19 +168,16 @@ private fun shelfItem(i: JsonElement): Item? {
     if (!opens && !plays) return null
     return Item(
         id = id,
-        title = c.str("name").orEmpty(),
+        title = c.string("name").orEmpty(),
         // TuneIn's page calls a station `station`; its SMAPI search names the same ids `stream`,
         // and a stream is what plays, resolved through getMediaURI (2026-10-12, T-20).
         itemType = if (type == "station") "stream" else type ?: if (opens) "container" else "program",
         // The page names a row's own name as its "service" and leaves summary empty: say nothing.
-        summary = (c.str("summary") ?: c.getAsJsonObject("artist")?.str("name"))?.takeIf { it.isNotBlank() },
-        artUrl = c.str("imageUrl"),
+        summary = (c.string("summary") ?: c.getAsJsonObject("artist")?.string("name"))?.takeIf { it.isNotBlank() },
+        artUrl = c.string("imageUrl"),
         container = opens,
     )
 }
-
-/** A string field, or `null` where it is absent or JSON `null` — whose `asString` throws. */
-private fun com.google.gson.JsonObject.str(name: String): String? = get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
 /** What a shelf's row plays rather than opens. */
 private val SHELF_LEAF_TYPES = setOf("program", "stream", "track", "station")
@@ -446,8 +446,8 @@ class SmapiClient(
             ?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
             // Guarded as every other read of this JSON is: a JSON null where a string is expected
             // throws in Gson, and threw the service's whole page away (P-114).
-            ?.firstOrNull { it.str("type") == "browse" }
-            ?.str("uri") ?: return@withContext emptyList()
+            ?.firstOrNull { it.string("type") == "browse" }
+            ?.string("uri") ?: return@withContext emptyList()
         // The token a refresh fault handed back, where one has: the stored one is what aged.
         fun bearer() = stored?.let { (refreshed[it.token] ?: it).token }
         val first = bearer()
@@ -456,7 +456,7 @@ class SmapiClient(
         // replacement: Spotify's page went from 200 to 401 within the hour (2026-10-11). One SMAPI
         // call takes the refresh, and the page is asked once more with what it handed back.
         if (page.code == 401 && stored != null) {
-            try { metadata(service, stored, "root", 0, 1) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            catching { metadata(service, stored, "root", 0, 1) }
             // Asked again only with a token this page has not refused: one this call's refresh brought,
             // or another call's that landed meanwhile.
             if (bearer() != first) page = fetch(endpoint, bearer())
@@ -480,8 +480,7 @@ class SmapiClient(
         val manifest = runCatching { JsonParser.parseString(manifestBody) }.getOrNull()
             ?.takeIf { it.isJsonObject }?.asJsonObject
             ?: throw java.io.IOException("${service.name}'s manifest is not JSON")
-        val mapUri = manifest.getAsJsonObject("presentationMap")?.get("uri")?.takeIf { it.isJsonPrimitive }
-            ?.asString ?: return null
+        val mapUri = manifest.getAsJsonObject("presentationMap")?.string("uri") ?: return null
         return getOrThrow(mapUri, "${service.name}'s presentation map")
     }
 

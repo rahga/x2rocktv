@@ -54,14 +54,14 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     private val household: SonosHousehold,
     private val itunes: ITunesSearch,
-    savedStateHandle: SavedStateHandle,
+    private val saved: SavedStateHandle,
     private val primaryAccounts: PrimaryAccounts,
     private val preferredServices: PreferredServices,
     private val recentSearches: RecentSearches,
     private val appleMusic: com.rahga.x2rock.store.AppleMusicSetting,
 ) : ViewModel() {
 
-    private val room = RoomTarget(household, savedStateHandle)
+    private val room = RoomTarget(household, saved)
 
     /** The room's group now, for the next screen to open on: never the route's own after a regroup (P-42). */
     val route: RoomRoute get() = room.forNavigation()
@@ -127,8 +127,7 @@ class SearchViewModel @Inject constructor(
      * Kept in saved state, so a screen Android restores after reclaiming the app opens on the term
      * rather than an empty field (P-93, 2026-10-23); the results are asked for again with one press.
      */
-    private val saved = savedStateHandle
-    val query: StateFlow<String> = savedStateHandle.getStateFlow(QUERY, "")
+    val query: StateFlow<String> = saved.getStateFlow(QUERY, "")
 
     private val _results = MutableStateFlow(Results())
     val results: StateFlow<Results> = _results.asStateFlow()

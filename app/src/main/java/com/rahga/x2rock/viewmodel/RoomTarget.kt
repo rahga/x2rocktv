@@ -34,7 +34,7 @@ class RoomTarget(private val household: SonosHousehold, private val saved: Saved
     init {
         // From the route, the first time only: on a restore what was learned since is already saved.
         if (room.coordinator == null) {
-            RoomRoute.speakersOf(saved.get<String>(SPEAKERS))?.let { (coordinator, players) -> room.adopt(coordinator, players) }
+            RoomRoute.speakersOf(saved.get<String>(RoomRoute.SPEAKERS))?.let { (coordinator, players) -> room.adopt(coordinator, players) }
         }
         learn()
     }
@@ -81,11 +81,10 @@ class RoomTarget(private val household: SonosHousehold, private val saved: Saved
      * For handing on to the next screen: the current group, or the one opened with if none, and the
      * speakers the room is followed by, so the next screen can find it either way (P-88).
      */
-    fun forNavigation(): RoomRoute = RoomRoute(currentOrNull() ?: openedOn, room.coordinator, room.players)
+    fun forNavigation(): RoomRoute = room.route(currentOrNull() ?: openedOn)
 
     private companion object {
         const val GROUP = "groupId"
-        const val SPEAKERS = RoomRoute.SPEAKERS
         const val NAME = "room.name"
     }
 }
@@ -97,8 +96,8 @@ class RoomTarget(private val household: SonosHousehold, private val saved: Saved
  */
 data class RoomRoute(
     val groupId: String,
-    val coordinatorId: String? = null,
-    val playerIds: List<String> = emptyList(),
+    val coordinatorId: String?,
+    val playerIds: List<String>,
 ) {
     /** `coordinator;player,player`, or empty with none known. Player ids carry neither mark. */
     val speakers: String get() = coordinatorId?.let { "$it;${playerIds.joinToString(",")}" }.orEmpty()
@@ -133,6 +132,9 @@ data class RoomRoute(
 internal class SavedRoom(private val saved: SavedStateHandle, private val key: String) {
     val coordinator: String? get() = saved["$key.coordinator"]
     val players: List<String> get() = saved.get<ArrayList<String>>("$key.players").orEmpty()
+
+    /** [groupId] with this room's speakers, for handing on to a screen (P-71, P-88). */
+    fun route(groupId: String): RoomRoute = RoomRoute(groupId, coordinator, players)
 
     /** A choice: this group is the room now. */
     fun remember(group: Group) = adopt(group.coordinatorId, group.playerIds)

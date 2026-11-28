@@ -399,6 +399,7 @@ fun HomeScreen(
                         }
                     }
                 } else {
+                    fun selectedRoute() = homeViewModel.route(selectedGroupId!!)
                     PlayerPane(
                         viewModel = playerViewModel,
                         detailFocusRequester = detailFocusRequester,
@@ -409,10 +410,10 @@ fun HomeScreen(
                         nowPlayingFocusRequester = nowPlayingFocus,
                         groupFocusRequester = groupFocus,
                         startFocusRequester = openerFocus(opener),
-                        onOpenQueue = { opener = Opener.QUEUE; onOpenQueue(homeViewModel.route(selectedGroupId!!)) },
-                        onOpenFavorites = { opener = Opener.BROWSE; onOpenFavorites(homeViewModel.route(selectedGroupId!!)) },
-                        onOpenSearch = { opener = Opener.SEARCH; onOpenSearch(homeViewModel.route(selectedGroupId!!)) },
-                        onOpenNowPlaying = { opener = Opener.NOW_PLAYING; onOpenNowPlaying(homeViewModel.route(selectedGroupId!!)) },
+                        onOpenQueue = { opener = Opener.QUEUE; onOpenQueue(selectedRoute()) },
+                        onOpenFavorites = { opener = Opener.BROWSE; onOpenFavorites(selectedRoute()) },
+                        onOpenSearch = { opener = Opener.SEARCH; onOpenSearch(selectedRoute()) },
+                        onOpenNowPlaying = { opener = Opener.NOW_PLAYING; onOpenNowPlaying(selectedRoute()) },
                         onOpenGroup = {
                             groups.firstOrNull { it.id == selectedGroupId }?.let { panelFromPane = true; panelConfigure = false; panelGroup = it }
                         },

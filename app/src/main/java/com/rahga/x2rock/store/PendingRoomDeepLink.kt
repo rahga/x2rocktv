@@ -15,32 +15,20 @@ import javax.inject.Singleton
  */
 @Singleton
 class PendingRoomDeepLink @Inject constructor() {
-    private val _roomId = MutableStateFlow<String?>(null)
-    val roomId: StateFlow<String?> = _roomId.asStateFlow()
-
     /**
-     * A line to say once the room is shown, from the screen that asked for it: that screen is left
-     * behind by the navigation, and its own notice with it.
+     * A room asked for. [notice] is a line to say once the room is shown, from the screen that asked
+     * for it: that screen is left behind by the navigation, and its own notice with it. [navigate]
+     * false only selects the room, for when the viewer goes back to it: whether a preset takes the
+     * viewer there is the Stay pin's to say, as for everything else that starts (2026-10-23).
      */
-    @Volatile private var notice: String? = null
+    data class Request(val roomId: String, val notice: String? = null, val navigate: Boolean = true)
 
-    /** Whether the room is also to be shown: false selects it for when the viewer goes back to it. */
-    @Volatile private var navigate: Boolean = true
+    private val _request = MutableStateFlow<Request?>(null)
+    val request: StateFlow<Request?> = _request.asStateFlow()
 
     fun set(roomId: String, notice: String? = null, navigate: Boolean = true) {
-        this.notice = notice
-        this.navigate = navigate
-        _roomId.value = roomId
+        _request.value = Request(roomId, notice, navigate)
     }
 
-    /** The line [set] carried, once. */
-    fun takeNotice(): String? = notice.also { notice = null }
-
-    /**
-     * Whether [set] asked for the room to be shown. A preset only selects its room: whether the
-     * viewer goes there is the Stay pin's to say, as for everything else that starts (2026-10-23).
-     */
-    fun navigates(): Boolean = navigate
-
-    fun clear() { _roomId.value = null }
+    fun clear() { _request.value = null }
 }

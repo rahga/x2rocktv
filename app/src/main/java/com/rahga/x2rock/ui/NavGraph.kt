@@ -45,6 +45,9 @@ import com.rahga.x2rock.viewmodel.RoomRoute
  */
 private fun roomQuery(room: RoomRoute) = "groupId=${Uri.encode(room.groupId)}&${RoomRoute.SPEAKERS}=${Uri.encode(room.speakers)}"
 
+/** A room screen's route pattern, the other side of [roomQuery]: [roomArguments] fill it. */
+private fun roomPattern(name: String) = "$name?groupId={groupId}&${RoomRoute.SPEAKERS}={${RoomRoute.SPEAKERS}}"
+
 /** The arguments every room screen's route takes, after its own. */
 private val roomArguments = listOf(
     navArgument("groupId") { type = NavType.StringType },
@@ -141,7 +144,7 @@ fun X2RockNavGraph() {
             )
         }
 
-        composable(route = "nowPlaying?groupId={groupId}&speakers={speakers}", arguments = roomArguments) {
+        composable(route = roomPattern("nowPlaying"), arguments = roomArguments) {
             NowPlayingScreen(onBack = back, sharedNotice = sharedNotice)
         }
 
@@ -163,7 +166,7 @@ fun X2RockNavGraph() {
             PreferredServicesScreen(onBack = back)
         }
 
-        composable(route = "queue?groupId={groupId}&speakers={speakers}", arguments = roomArguments) {
+        composable(route = roomPattern("queue"), arguments = roomArguments) {
             QueueScreen(
                 room = room,
                 onBack = back,
@@ -171,7 +174,7 @@ fun X2RockNavGraph() {
             )
         }
 
-        composable(route = "favorites?groupId={groupId}&speakers={speakers}", arguments = roomArguments) { entry ->
+        composable(route = roomPattern("favorites"), arguments = roomArguments) { entry ->
             FavoritesScreen(
                 room = room,
                 onBack = back,
@@ -187,7 +190,7 @@ fun X2RockNavGraph() {
             )
         }
 
-        composable(route = "search?groupId={groupId}&speakers={speakers}", arguments = roomArguments) { entry ->
+        composable(route = roomPattern("search"), arguments = roomArguments) { entry ->
             SearchScreen(
                 room = room,
                 onBack = back,
@@ -207,7 +210,7 @@ fun X2RockNavGraph() {
             // Opened on the service list, or — from search — straight onto one of a service's
             // containers or onto its own search for the same term, which Back then leaves for the
             // search again.
-            route = "services?groupId={groupId}&speakers={speakers}&service={service}&container={container}&title={title}&query={query}&favorite={favorite}&kind={kind}",
+            route = roomPattern("services") + "&service={service}&container={container}&title={title}&query={query}&favorite={favorite}&kind={kind}",
             arguments = roomArguments + listOf(
                 navArgument("service") { type = NavType.StringType; defaultValue = "" },
                 navArgument("container") { type = NavType.StringType; defaultValue = "" },
@@ -227,7 +230,7 @@ fun X2RockNavGraph() {
             )
         }
 
-        composable(route = "applemusic?groupId={groupId}&speakers={speakers}", arguments = roomArguments) { entry ->
+        composable(route = roomPattern("applemusic"), arguments = roomArguments) { entry ->
             AppleMusicScreen(
                 room = room,
                 onBack = back,
@@ -236,7 +239,7 @@ fun X2RockNavGraph() {
             )
         }
 
-        composable(route = "radio?groupId={groupId}&speakers={speakers}", arguments = roomArguments) { entry ->
+        composable(route = roomPattern("radio"), arguments = roomArguments) { entry ->
             RadioScreen(
                 room = room,
                 onBack = back,

@@ -1,5 +1,6 @@
 package com.rahga.x2rock.ui.screens
 
+import com.rahga.x2rock.viewmodel.joinedWithAnd
 import com.rahga.x2rock.ui.components.serviceReachItems
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
@@ -408,8 +409,7 @@ private fun HitRow(
 internal fun namesOf(names: List<String>): String {
     val distinct = names.distinct().sorted()
     return when {
-        distinct.size == 1 -> distinct[0]
-        distinct.size <= 3 -> distinct.dropLast(1).joinToString(", ") + " and " + distinct.last()
+        distinct.size <= 3 -> joinedWithAnd(distinct)
         else -> distinct.take(2).joinToString(", ") + " and ${distinct.size - 2} others"
     }
 }

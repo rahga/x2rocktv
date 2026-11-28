@@ -247,7 +247,7 @@ class HomeViewModel @Inject constructor(
      * The selected room as a screen opened on it is handed it: [groupId], and the speakers of the room
      * chosen, which that screen follows it by (P-71, P-88).
      */
-    fun route(groupId: String): RoomRoute = RoomRoute(groupId, savedSelection.coordinator, savedSelection.players)
+    fun route(groupId: String): RoomRoute = savedSelection.route(groupId)
 
     private val _navigateToRoom = MutableStateFlow(false)
     val navigateToRoom: StateFlow<Boolean> = _navigateToRoom.asStateFlow()
@@ -257,19 +257,19 @@ class HomeViewModel @Inject constructor(
         // cold start from a tile waits for it. Selecting the raw id at once, as this did, lost
         // the room: the id was in no list yet, and the default selection replaced it.
         viewModelScope.launch {
-            pendingRoomDeepLink.roomId.collectLatest { roomId ->
-                if (roomId == null) return@collectLatest
+            pendingRoomDeepLink.request.collectLatest { request ->
+                val roomId = request?.roomId ?: return@collectLatest
                 val groups = household.state.map { it.groups }.first { it.isNotEmpty() }
                 val named = groups.firstOrNull { it.id == roomId }
                 val group = named ?: TvSoundbar.groupOf(roomId, groups)
                 if (group != null) {
                     if (named != null) savedSelection.remember(group) else chooseSpeaker(roomId)
                     _selectedGroupId.value = group.id
-                    if (pendingRoomDeepLink.navigates()) _navigateToRoom.value = true
+                    if (request.navigate) _navigateToRoom.value = true
                 }
                 // On the shared line, which the room's pane draws, and Browse too when a preset was
                 // started with the Stay pin held and the viewer is still there.
-                pendingRoomDeepLink.takeNotice()?.let { shared.post(it) }
+                request.notice?.let { shared.post(it) }
                 // Last: clearing emits null, which cancels this block once it next suspends.
                 pendingRoomDeepLink.clear()
             }
