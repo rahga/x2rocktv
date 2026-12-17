@@ -389,7 +389,9 @@ and `GetIRRepeaterState` (`CurrentIRRepeaterState`), and its feedback setter alo
 (`Software`, `CachedOnly` 1) offers an `UpdateItem` as text; **its `DownloadSize`, not its version,
 says whether an update waits** — Dining Room's SYMFONISK pair runs 86.10-80260 and is offered 97.1
 with `DownloadSize` 0. `/status/batterystatus` on a speaker on mains is an empty `<ZPSupportInfo>`;
-no portable has been read here.
+a portable's holds a `LocalBatteryStatus` block of `<Data name="…">` rows — `Health`, `Level`,
+`Temperature`, `PowerSource` (`BATTERY` on its pack) — as a tester's Move 1 on 27.3 sent it (issue #2,
+`status.batterystatus.move1.xml`). A portable on its charger has not been read.
 
 **Android's XML parser takes no Xerces features.** `DocumentBuilderFactory.setFeature` for
 `disallow-doctype-decl` throws `ParserConfigurationException` on the Shield (Android 11), so

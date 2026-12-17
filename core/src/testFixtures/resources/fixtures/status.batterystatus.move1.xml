@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<?xml-stylesheet type="text/xsl" href="/xml/review.xsl"?><ZPSupportInfo><LocalBatteryStatus>
+<Data name="Health">GREEN</Data>
+<Data name="Level">85</Data>
+<Data name="Temperature">NORMAL</Data>
+<Data name="PowerSource">BATTERY</Data>
+</LocalBatteryStatus><!-- SDT: 0 ms --></ZPSupportInfo>
