@@ -21,7 +21,7 @@ class PendingRoomDeepLink @Inject constructor() {
      * false only selects the room, for when the viewer goes back to it: whether a preset takes the
      * viewer there is the Stay pin's to say, as for everything else that starts (2026-10-23).
      */
-    data class Request(val roomId: String, val notice: String? = null, val navigate: Boolean = true)
+    data class Request(val roomId: String, val notice: String?, val navigate: Boolean)
 
     private val _request = MutableStateFlow<Request?>(null)
     val request: StateFlow<Request?> = _request.asStateFlow()

@@ -153,7 +153,6 @@ class FavoritesViewModel @Inject constructor(
         return joining.first()
     }
 
-
     /**
      * Two presses of Menu, as the queue's Clear is two: the first arms and says so, the second
      * deletes. A preset is only this device's, so deleting one touches nothing on the speakers.

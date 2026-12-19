@@ -610,8 +610,8 @@ class SonosHousehold(
                 // Bounded: the client has no call timeout and a zero read timeout, so a
                 // host that accepts the TCP connect and then says nothing would hang here
                 // forever and discovery would never be reached.
-                val reachable = catching { withTimeoutOrNull(PROBE_TIMEOUT_MILLIS) { socketForHostname(hostname) } }
-                if (reachable.getOrNull() != null) return remembered to true
+                val reachable = catching { withTimeoutOrNull(PROBE_TIMEOUT_MILLIS) { socketForHostname(hostname) } }.getOrNull()
+                if (reachable != null) return remembered to true
                 addressBook.forget(hostname)
             }
         }
@@ -888,7 +888,6 @@ class SonosHousehold(
         // graceful close waits for a handshake a dead peer will never send.
         clearSession { runCatching { it.cancel() } }
         // A different household has its own services and tokens; make the next search re-read.
-        searchable = null
         catalogue = null
         synchronized(this) { keptAccounts = null; appleAccount = null }
         lastReread = null
@@ -1326,7 +1325,6 @@ class SonosHousehold(
     // TV remote could not complete anyway.
 
     private val serviceLock = Mutex()
-    @Volatile private var searchable: List<LinkedService>? = null
 
     /**
      * Each service's search categories, by service id, for as long as the connection: read from a
@@ -1354,10 +1352,15 @@ class SonosHousehold(
         return all.filter { it.service.id !in pages.onlyHere || ready }
     }
 
+    /**
+     * Built afresh from its two inputs, each kept for the session on its own: [catalogue] once read,
+     * the sign-ins once read *successfully* (P-110). A list kept whole was a third cache of their
+     * product, and keeping one built while the sign-ins could not be read dropped every signed-in
+     * service from Search for the session (P-134).
+     */
     private suspend fun linkedForThisSession(): List<LinkedService> = serviceLock.withLock {
-        searchable?.let { return@withLock it }
-        // The session this list is for: a reconnect while it loads clears the cache, and this
-        // load must not fill it again with the old session's answer.
+        // The session these inputs are for: a reconnect while they load clears them, and this load
+        // must not fill them again with the old session's answer.
         val session = generation
         val household = householdId()
         val coordinator = _state.value.groups.firstOrNull()?.coordinatorId ?: error("no players yet")
@@ -1367,11 +1370,10 @@ class SonosHousehold(
         // A caller that left is not a capture that failed: it says nothing about which accounts the
         // household has. Degrading here cached anonymous services for the whole session, as a first
         // search replaced by another did (outside review, 2026-10-08).
-        val read = catching { sessionAccounts(session) }
-        val accounts = read.getOrDefault(emptyList())
-        val answer = upnp.listAvailableServices(hostname)
-        val services = parseServices(answer.descriptors, answer.types)
-        if (generation == session) catalogue = services
+        val accounts = catching { sessionAccounts(session) }.getOrDefault(emptyList())
+        val services = catalogue ?: upnp.listAvailableServices(hostname)
+            .let { parseServices(it.descriptors, it.types) }
+            .also { if (generation == session) catalogue = it }
         // Three services carry a token but still dead-end here, so they are dropped rather than shown
         // and left to fail: Apple Music, whose stored credential has an empty key and whose SMAPI
         // refuses every call (searched through iTunes on its own screen instead); YouTube Music,
@@ -1380,12 +1382,9 @@ class SonosHousehold(
         // which takes the household's token only from the speakers ([UNSEARCHABLE]).
         linkedServices(services, accounts, household)
             .filterNot { it.service.id in UNSEARCHABLE && it.service.id !in servicePages?.onlyHere.orEmpty() }
-            // A read that failed is not kept (P-110), and neither is the list built without it: kept,
-            // one unreachable moment dropped every signed-in service from Search for the session.
-            .also { if (generation == session && read.isSuccess) searchable = it }
     }
 
-    /** Every service the speakers offer, read with [searchable], for naming the ones it leaves out. */
+    /** Every service the speakers offer, read by [searchableServices], for naming the ones it leaves out. */
     @Volatile private var catalogue: List<Service>? = null
 
     /**
@@ -1476,9 +1475,9 @@ class SonosHousehold(
      * every service, refused at once, reads once.
      */
     private suspend fun rereadToken(service: Service, stored: Token): Token? {
-        val serial = searchable
-            ?.firstOrNull { it.service.id == service.id && it.token?.token == stored.token }
-            ?.accountId?.removePrefix("sn_")?.toIntOrNull() ?: return null
+        val serial = keptAccounts
+            ?.firstOrNull { it.serviceId.toString() == service.id && it.hasToken && it.token == stored.token }
+            ?.serial ?: return null
         val accounts = rereadLock.withLock {
             val last = lastReread
             if (last != null && System.nanoTime() - last.first < REREAD_KEEP_NANOS) return@withLock last.second
@@ -2520,8 +2519,7 @@ class SonosHousehold(
             playerId, "effectiveSettings:1", "getSettingsGroup",
             JsonObject().apply { addProperty("groupName", "security") },
         ).asJsonObject
-        val allowed = body.getAsJsonObject("attributes")?.get("allowInsecureUPnP")
-            ?.takeIf { it.isJsonPrimitive }?.asBoolean ?: return
+        val allowed = body.getAsJsonObject("attributes")?.bool("allowInsecureUPnP") ?: return
         securityVersion = body.string("timestamp")
         // The transport first: whatever sees the state change may call at once, and must be refused.
         upnp.switchedOff = !allowed

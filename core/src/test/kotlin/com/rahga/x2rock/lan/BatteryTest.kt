@@ -9,12 +9,12 @@ class BatteryTest {
 
     /** Kitchen's, 2026-10-10: a speaker on mains answers 200 with an empty document. */
     @Test fun `a speaker on mains has no battery`() {
-        assertNull(parseBattery(com.rahga.x2rock.lan.FakePlayer.fixtureText("status.batterystatus.none.xml")))
+        assertNull(parseBattery(FakePlayer.fixtureText("status.batterystatus.none.xml")))
     }
 
     /** A tester's Move 1 on its pack, firmware 27.3 (issue #2, 2026-11-06), verbatim. */
     @Test fun `a portable on its pack is read, and not charging`() {
-        val battery = parseBattery(com.rahga.x2rock.lan.FakePlayer.fixtureText("status.batterystatus.move1.xml"))!!
+        val battery = parseBattery(FakePlayer.fixtureText("status.batterystatus.move1.xml"))!!
         assertEquals(Battery(level = 85, health = "GREEN", temperature = "NORMAL", powerSource = "BATTERY"), battery)
         assertEquals(false, battery.charging)
     }

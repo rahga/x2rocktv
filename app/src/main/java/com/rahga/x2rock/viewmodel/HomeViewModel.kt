@@ -163,9 +163,9 @@ class HomeViewModel @Inject constructor(
      */
     val uiState: StateFlow<UiState> =
         combine(household.state, household.groupStates, betaFeatures.enabled, roomPrefsStore.tvPlayerId) { state, groupStates, beta, tvPlayer ->
-            val error = state.error
+            val error = state.plainError()
             when {
-                error != null -> UiState.Error(plainConnectionProblem(error, state.householdChoices.isNotEmpty()), state.householdChoices)
+                error != null -> UiState.Error(error, state.householdChoices)
                 !state.connected -> UiState.Loading(reconnecting = state.reconnecting)
                 else -> UiState.Success(
                     groups = state.groups,
