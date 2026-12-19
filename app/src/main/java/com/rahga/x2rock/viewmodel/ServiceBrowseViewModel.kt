@@ -239,8 +239,9 @@ class ServiceBrowseViewModel @Inject constructor(
                 onFailure = { Services.Failed("Couldn't read this system's services: ${it.message ?: it}") },
             )
             // Drawn only under the services list, which an entry's Back leaves rather than shows: its
-            // reads are a favourites and a history round trip each, saved where it never appears.
-            if (services.isSuccess && entry == null && entrySearch == null) _reach.value = serviceReach(household, appleMusic)
+            // reads are a favourites and a history round trip each, saved where it never appears. An
+            // entry whose service is not listed opens on the list after all, and there it is wanted.
+            if (services.isSuccess && _active.value == null) _reach.value = serviceReach(household, appleMusic)
         }
     }
 

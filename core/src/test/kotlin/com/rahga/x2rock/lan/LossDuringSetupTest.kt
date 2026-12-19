@@ -194,6 +194,20 @@ class LossDuringSetupTest {
     }
 
     /**
+     * A player that answers `getGroups` with an error — a remembered household gone after a re-setup —
+     * is a failed attempt as much as one that stalls, and its socket must not be reused either.
+     */
+    @Test(timeout = 30_000) fun `a refused attempt's socket is not reused by the next`() = runBlocking {
+        fake.refuse("getGroups", "ERROR_INVALID_OBJECT_ID")
+        val first = runCatching { withTimeout(10_000) { household.connect(fake.seed) } }
+        assertTrue("the refused attempt should have failed: $first", first.isFailure)
+        fake.allow("getGroups")
+        val opened = fake.socketsOpenedTo(fake.id)
+        household.connectTo(fake, 10_000)
+        assertTrue("the next attempt reused the refused attempt's socket", fake.socketsOpenedTo(fake.id) > opened)
+    }
+
+    /**
      * The seed's socket dying during a first connect's setup is a loss, not a stall: the reconnect
      * the loss starts brings the household back. The attempt's own teardown (P-59, for a stalled
      * reply) used to empty the pool when the failed command beat the loss to it, and the loss then

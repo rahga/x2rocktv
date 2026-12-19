@@ -412,6 +412,23 @@ class ServiceBrowseViewModelTest {
     }
 
     /**
+     * An entry whose service is not listed this session opens on the services list after all, and
+     * that list ends on what is out of reach, as when it is opened plainly: there it is the one line
+     * that says why the entry did not open.
+     */
+    @Test fun `an entry whose service is not listed shows the list with its reach`() = runBlocking {
+        val groupId = fake.groupId(household)
+        ready()
+        val unlisted = ServiceBrowseViewModel(household, SavedStateHandle(mapOf(
+            "groupId" to groupId, "service" to "9999:sn_99", "container" to "album:9", "title" to "Gone",
+        )), PrimaryAccounts(FakePreferences()), PreferredServices(FakePreferences()), AppleMusicSetting(FakePreferences(), household))
+        withTimeout(5_000) { unlisted.services.first { it is ServiceBrowseViewModel.Services.Ready } }
+        assertNull("nothing opened", unlisted.active.value)
+        withTimeout(5_000) { unlisted.reach.first { it.appleInSettings } }
+        Unit
+    }
+
+    /**
      * Opened from search on an album, which names its kind: Play and Shuffle at the head, as on a
      * favourite's album. On an artist, which holds albums rather than tracks, neither. Search used
      * to name no kind, and an album found there offered no way to play it whole (2026-10-09).

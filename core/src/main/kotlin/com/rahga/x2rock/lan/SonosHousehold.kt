@@ -769,11 +769,14 @@ class SonosHousehold(
             // And what this attempt opened goes with it: a player that took the handshake and then
             // stalled `getGroups` (Dining Room's Symfonisk, for two minutes once) was pooled still,
             // and every later attempt reused the hung socket at a reply timeout each, until the
-            // ping evicted it (P-59). Only for a reply that never came: a refusal is the switch, not
-            // the socket, and a socket that *died* is its loss's to handle — torn down here first, the
-            // pool was empty when the loss arrived, so it started no reconnect and a first connect sat
-            // on the error for good. Nor when the attempt tore down already.
-            if (!ownTeardown && e is ReplyTimeoutException) teardown()
+            // ping evicted it (P-59), and a player that *answered* with an error (a household id gone
+            // after a re-setup) left its socket pooled the same way. Not for the Authentication
+            // switch, which is not the socket's fault, and not for a socket that *died*: a plain
+            // IOException is its loss's to handle — torn down here first, the pool was empty when the
+            // loss arrived, so it started no reconnect and a first connect sat on the error for good
+            // (P-133). Nor when the attempt tore down already.
+            val socketDied = e is IOException && e !is ReplyTimeoutException && e !is SonosCommandException
+            if (!ownTeardown && !refused && !socketDied) teardown()
             _state.update {
                 it.copy(
                     connected = false,
