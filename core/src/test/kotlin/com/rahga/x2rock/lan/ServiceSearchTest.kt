@@ -1,6 +1,7 @@
 package com.rahga.x2rock.lan
 
 import com.rahga.x2rock.smapi.Category
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class ServiceSearchTest {
 
     private companion object {
+        const val RETRY_MILLIS = 300L  // a failed sign-ins read stands this long here
         const val QOBUZ = "31"       // app-link by policy; usable only via the stored token
         const val RADIO = "894"      // anonymous; usable with no credential
         const val APPLE = "204"      // has a token, but excluded (searched via iTunes)
@@ -220,6 +222,7 @@ class ServiceSearchTest {
             addressBook = book,
             upnpPort = upnp.port,
             servicePages = pages,
+            accountsRetryMillis = RETRY_MILLIS,
             accountCapture = {
                 captures.incrementAndGet()
                 captureEntered.complete(Unit)
@@ -369,6 +372,7 @@ class ServiceSearchTest {
         connected()
         household.searchableServices()
         captureFailure = null
+        delay(RETRY_MILLIS + 100)
         assertEquals("sn_19", household.storedAppleMusicAccount())
     }
 
@@ -381,7 +385,24 @@ class ServiceSearchTest {
         connected()
         assertNull("nothing signed in without the read", household.searchableServices().firstOrNull { it.service.id == QOBUZ })
         captureFailure = null
+        delay(RETRY_MILLIS + 100)
         assertTrue("Qobuz, once the sign-ins can be read", household.searchableServices().any { it.service.id == QOBUZ })
+    }
+
+    /**
+     * But not asked again at once: a read that keeps failing took a capture on every lookup — every
+     * search, and every track change's rating check (P-139). It stands a while, then is asked again.
+     */
+    @Test fun `a failed sign-ins read stands a while before it is asked again`() = runBlocking {
+        captureFailure = java.net.ConnectException("Connection refused")
+        connected()
+        household.searchableServices()
+        household.searchableServices()
+        assertNull(household.storedAppleMusicAccount())
+        assertEquals("one capture inside the window", 1, captures.get())
+        delay(RETRY_MILLIS + 100)
+        household.searchableServices()
+        assertEquals("and another once it has passed", 2, captures.get())
     }
 
     /**

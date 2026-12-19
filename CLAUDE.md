@@ -306,7 +306,8 @@ look right while testing nothing, because a household that never re-subscribes p
 carries it, and tests seal with a salt of their own (`TestEnvelope.SALT`). Never write it into the repo. A firmware change could stop that, and nothing else in the
 public build stands in: services needing an account would drop out of Music Services and Search, while
 playback, favourites, grouping and everything over the Control API go on working. So it is never
-silent (2026-10-18): each read is recorded (`SonosHousehold.accountsRead`), Music Services and Search
+silent (2026-10-18): each read is recorded (`SonosHousehold.accountsRead`), a failed one stands for a
+minute before any lookup asks again rather than being retried on each (P-139, 2026-12-18), Music Services and Search
 end on **"Unavailable:"** — every service this household is known to have, from its favourites, play
 history or stored sign-ins, that cannot be reached here, then "See the Sonos app for iPhone and Android
 to access those services." — and on **"Available via Settings:"** for Apple Music while its switch is off

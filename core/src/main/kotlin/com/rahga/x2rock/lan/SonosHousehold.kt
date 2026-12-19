@@ -398,6 +398,8 @@ class SonosHousehold(
      * Overridden only by tests, which cannot wait that long for a failure.
      */
     private val settleMillis: Long = UNANSWERED_SETTLE_MILLIS,
+    /** How long a failed sign-ins read stands before the next lookup tries again: see [sessionAccounts]. */
+    private val accountsRetryMillis: Long = ACCOUNTS_RETRY_MILLIS,
     /** The SSDP sweep. Overridden only by tests, so a cold connect sends no real M-SEARCH. */
     private val ssdp: suspend () -> List<Discovery.DiscoveredPlayer> = { Discovery.findPlayers() },
     /**
@@ -1279,6 +1281,8 @@ class SonosHousehold(
     private val accountsLock = Mutex()
     /** This session's stored sign-ins, once read: see [sessionAccounts]. */
     @Volatile private var keptAccounts: List<StoredAccount>? = null
+    /** The session and time ([monotonicMillis]) of the last failed read: see [sessionAccounts]. */
+    @Volatile private var accountsFailedAt: Pair<Int, Long>? = null
 
     /**
      * The household's stored sign-ins, read once a session and kept for it. Home's Apple Music check
@@ -1286,13 +1290,30 @@ class SonosHousehold(
      * Home's had landed (P-115). A read that fails throws and is not kept: it says nothing about
      * which accounts the household has, and kept as none it dropped Apple Music for the session on
      * one unreachable moment (P-110).
+     *
+     * Nor is it asked again at once: it stands for [accountsRetryMillis], then the next lookup tries
+     * again (P-139). Retried on every lookup, a read that kept failing — a firmware change, a speaker
+     * refusing the callback — took a capture under the service lock for every search, every Music
+     * Services visit and every track change's rating check.
      */
     private suspend fun sessionAccounts(session: Int): List<StoredAccount> = accountsLock.withLock {
         keptAccounts?.let { return@withLock it }
+        accountsFailedAt?.let { (failedIn, at) ->
+            if (failedIn == session && monotonicMillis() - at < accountsRetryMillis) {
+                throw IOException("the stored sign-ins could not be read a moment ago")
+            }
+        }
         // Kept only for the session it was begun in: a read still running when a reconnect tore its
         // session down used to mark the new one read, so the new household was never asked (P-77).
         // Under the monitor [teardown] clears it under, after its generation moves.
-        storedAccounts(session).also { synchronized(this) { if (generation == session) keptAccounts = it } }
+        try {
+            storedAccounts(session).also { synchronized(this) { if (generation == session) keptAccounts = it } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (generation == session) accountsFailedAt = session to monotonicMillis()
+            throw e
+        }
     }
 
     /**
@@ -3072,6 +3093,9 @@ internal const val MIXCLOUD_SERVICE_ID = "181"
 
 /** How long one re-read of the household's tokens answers every refusal: ten minutes, as x2rock's. */
 private const val REREAD_KEEP_NANOS = 10L * 60 * 1_000_000_000
+
+/** How long a failed stored sign-ins read stands before a lookup asks again (P-139). */
+const val ACCOUNTS_RETRY_MILLIS = 60_000L
 
 /** YouTube Music's Sonos service id — excluded from the searchable list, see [SonosHousehold.searchableServices]. */
 private const val YOUTUBE_MUSIC_SERVICE_ID = "284"
