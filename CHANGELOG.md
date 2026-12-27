@@ -3,14 +3,18 @@
 Each release is tagged `v<version>` and its build takes that as its version name. Version codes
 rise by one with every build that leaves the developer's machine.
 
-## Unreleased
+## 0.1.4 — the player says more, and a long round of repairs
 
 ### New
 
 - The player shows how the track is delivered, between the seek bar's times — "Lossless · 16-bit ·
   44.1 kHz", or "Compressed" — where the speakers say. Asked for by a tester.
-- **Balance** for a stereo pair, in Configure → Sound, as a beta feature: it has not yet been tried on
-  a pair. Asked for by a tester with two Moves.
+- **Balance** for a stereo pair, in Configure → Sound, as a beta feature: not yet heard on a pair.
+  Asked for by a tester with two Moves.
+- The player names a speaker that has dropped out of a room, such as "Left Surround Speaker
+  Disconnected", where the room list only showed a warning badge.
+- Music Services and Search end by naming the services your household has that x2rock cannot reach,
+  and with a row that opens Settings.
 
 ### Changed
 
@@ -46,12 +50,22 @@ rise by one with every build that leaves the developer's machine.
   party splits; so do screens opened on a room that later grows and loses a speaker.
 - A household chosen while the app was still searching the network is connected at once.
 - A room is no longer left frozen when its speaker drops out while the app is still subscribing to it.
-- A service sign-in that could not be read once no longer drops Apple Music for the session.
+- Service sign-ins that could not be read once no longer drop Apple Music, or every signed-in service,
+  for the rest of the session: they are read again after a minute.
+- A speaker lost while the app was first connecting is reconnected to, instead of leaving "Couldn't
+  reach the Sonos speakers" on screen until Retry; a grouped speaker that drops out comes back by itself.
+- Pressing a track in a queue another app has just changed plays that track, not whatever took its place.
 
 ### Under the hood
 
 - Built with the latest stable toolchain: Gradle 9.8, Android Gradle Plugin 9.4, Kotlin 2.4, compile
   SDK 37, and current AndroidX, Compose (2026.09), Compose for TV 1.1, OkHttp 5 and Coil 3.
+
+### Still untested on hardware
+
+Line-In, Balance on a stereo pair, a preset saved before its speakers were paired, a portable's battery
+while it charges, a soundbar that stalls while a room joins it, a satellite that drops off later, a
+change of network between two Sonos systems, and alarms in a household with no time zone set.
 
 ## 0.1.3 — tablets for the adventurous, and a sturdier room
 
