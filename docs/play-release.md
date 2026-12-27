@@ -71,6 +71,19 @@ uninstall before moving to the release key, which clears its settings.
 Each published APK is checked as downloaded, never as rebuilt. The owner's `+hardcore` builds are a
 different artifact and are not recorded here.
 
+**`x2rocktv-0.1.4.apk`** (2026-12-26), SHA-256 `7b566fd4…8db38914`:
+- Release key (cert SHA-256 `8d6575ab…5f120f04`, as before). Version `0.1.4`, code 7, minSdk 26, target 35.
+  Leanback is the only required feature. No integration key, secret, `callback.html` or cloud page source;
+  the speaker salt is present. The downloaded asset is byte-identical to the one tested.
+- Core 469 (30 live-only skipped), app 324, the emulator focus suite 19/19, and the read-only live suite,
+  stored sign-ins included.
+- On the API-34 emulator it updated a fresh 0.1.3 in place and reconnected.
+- **On an NVIDIA Shield**, over 0.1.3-62 with its settings kept: cold start 1.0s; Music Services listed the
+  household's signed-in services; Search ("miles davis") gave 141 results from 20 services and named the
+  three it could not search; a Spotify result played, with "Compressed · 44.1 kHz" between the times.
+- The focus suite cannot install over a release-signed app, and Gradle still says BUILD SUCCESSFUL with
+  no test run: count the results, not the exit code.
+
 **`x2rocktv-0.1.3.apk`** (2026-10-19), SHA-256 `528cdc87…dd17e194`:
 - Release key (cert SHA-256 `8d6575ab…5f120f04`, as before). Version `0.1.3`, code 6, minSdk 26, target 35.
   Leanback is the only required feature; both a leanback and a phone/tablet launcher entry.
