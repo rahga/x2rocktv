@@ -37,8 +37,8 @@ import javax.inject.Inject
  * empty (Sonos Radio's is, over SMAPI) opens straight onto it instead.
  *
  * Each level keeps what it showed, so Back is instant and returns to the same rows. A press on a
- * track plays it in place of the queue, a press on a container opens it, and a hold adds it to
- * the queue.
+ * track plays it in place of the queue — inside an album or playlist, with the rest of it — a press
+ * on a container opens it, and a hold opens the item's menu.
  */
 @HiltViewModel
 class ServiceBrowseViewModel @Inject constructor(
@@ -82,8 +82,11 @@ class ServiceBrowseViewModel @Inject constructor(
     /** What the entry container's Play and Shuffle start, if it has them. */
     private fun entryWhole(container: String, title: String): Whole? =
         entryFavorite?.let { Whole.Favorite(it) }
-            ?: entryKind?.let { Item(container, title, it, null, null, container = true) }
-                ?.takeIf { ServiceContent.canEnqueue(it) }?.let { Whole.Container(it) }
+            ?: entryTracks(container, title)?.let { Whole.Container(it) }
+
+    /** The entry container as the queue takes it, where its kind is one that holds tracks. */
+    private fun entryTracks(container: String, title: String): Item? =
+        entryKind?.let { Item(container, title, it, null, null, container = true) }?.takeIf { ServiceContent.canEnqueue(it) }
 
     /**
      * Opened from search's "More from" on one service: its [LinkedService.key] and the term, so the
@@ -113,12 +116,15 @@ class ServiceBrowseViewModel @Inject constructor(
          * [total] is what the service says the whole list holds; [items] may be only its first
          * pages. [nextIndex] is how many the service has sent, repeats included — where its next
          * page starts, which the distinct [items] fall short of when it named one twice.
+         * [places] is each item's 1-based place in the service's own list, repeats counted: the row a
+         * queue holding the whole list has it at.
          * [moreFailed] says why the next page did not come; it is asked for again only on [retryMore].
          */
         data class Found(
             val items: List<Item>,
             val total: Int = items.size,
             val nextIndex: Int = items.size,
+            val places: Map<String, Int> = emptyMap(),
             val moreFailed: String? = null,
         ) : Results {
             val hasMore: Boolean get() = items.size < total
@@ -136,7 +142,13 @@ class ServiceBrowseViewModel @Inject constructor(
      * One level of the trail Back climbs: a container ([id] and its [title]), or the search. Each
      * keeps its own [results], so returning to it shows the same rows without asking again.
      */
-    private class Level(val id: String?, val title: String, val whole: Whole? = null) {
+    private class Level(
+        val id: String?,
+        val title: String,
+        val whole: Whole? = null,
+        /** The album or playlist this level lists the tracks of, for a press on one to play on from it. */
+        val tracksOf: Item? = (whole as? Whole.Container)?.item,
+    ) {
         val isSearch get() = id == null
         var results: Results = Results.Idle
         /** The row last opened from this level, for Back to land on rather than the first. */
@@ -222,7 +234,7 @@ class ServiceBrowseViewModel @Inject constructor(
             entry?.let { (key, container, title) ->
                 services.getOrNull()?.firstOrNull { it.key() == key }?.let { service ->
                     _active.value = service
-                    browse(container, title, entryWhole(container, title))
+                    browse(container, title, entryWhole(container, title), entryTracks(container, title))
                 }
             }
             if (entry == null) entrySearch?.let { (key, query) ->
@@ -336,9 +348,9 @@ class ServiceBrowseViewModel @Inject constructor(
     /** Open a container. [title] is what names it in the trail Back follows back out. */
     fun browse(id: String, title: String) = browse(id, title, null)
 
-    private fun browse(id: String, title: String, whole: Whole?) {
+    private fun browse(id: String, title: String, whole: Whole?, tracksOf: Item? = (whole as? Whole.Container)?.item) {
         val service = _active.value ?: return
-        val level = Level(id, title, whole).also { trail.addLast(it) }
+        val level = Level(id, title, whole, tracksOf).also { trail.addLast(it) }
         // A shelf's stations came with the page: nothing to ask for.
         shelves.getOrNull(id.removePrefix(SHELF).toIntOrNull()?.takeIf { id.startsWith(SHELF) } ?: -1)?.let { shelf ->
             show(level)
@@ -393,7 +405,8 @@ class ServiceBrowseViewModel @Inject constructor(
             // A service that answers an empty page past where it said the list ended has no more,
             // whatever its total claimed; believing the total would ask again on every frame.
             val total = if (next.items.isEmpty()) shown.items.size else shown.total
-            publish(level, found(shown.items + next.items, total, sent = shown.nextIndex + next.items.size))
+            publish(level, found(shown.items + next.items, total, sent = shown.nextIndex + next.items.size,
+                places = placesOf(next.items, after = shown.nextIndex) + shown.places))
         }
     }
 
@@ -421,7 +434,7 @@ class ServiceBrowseViewModel @Inject constructor(
     }
 
     /** The menu a hold or Menu on a row opens. */
-    val menu = ServiceItemMenu(household, room::current, viewModelScope, _notice, guard) {
+    val menu = ServiceItemMenu(household, room::current, viewModelScope, _notice, guard, ::start) {
         (it as ServiceItemMenu.Target.Service).item.id
     }
 
@@ -502,8 +515,20 @@ class ServiceBrowseViewModel @Inject constructor(
         }
         val service = _active.value ?: return
         guard.start(item.id, "play ${item.title}", { started -> if (started == StreamStart.SILENT) _notice.post(didNotPlay(item.title)) else onPlayed() }) {
-            household.startServiceItem(room.current(), service, item)
+            start(service, item)
         }
+    }
+
+    /**
+     * Start [item]: a track in an album or playlist showing plays on into the rest of it (P-140), and
+     * anything else — a search's track, a station, a chapter — plays by itself.
+     */
+    private suspend fun start(service: LinkedService, item: Item): StreamStart {
+        val level = trail.lastOrNull()
+        val container = level?.tracksOf
+        val place = (level?.results as? Results.Found)?.places?.get(item.id)
+        return if (container != null && place != null) household.playFromContainer(room.current(), service, container, item, place)
+        else household.startServiceItem(room.current(), service, item)
     }
 
     /**
@@ -599,13 +624,17 @@ const val WHOLE = "\u0000whole"
  * that names one item twice — radio directories and service browse trees both do — would otherwise
  * throw "Key was already used" and take the app down. The first occurrence is kept.
  */
-private fun found(page: ItemPage) = found(page.items, page.total, sent = page.items.size)
+private fun found(page: ItemPage) = found(page.items, page.total, sent = page.items.size, places = placesOf(page.items))
 
-private fun found(items: List<Item>, total: Int, sent: Int): ServiceBrowseViewModel.Results.Found {
+/** Each of [items]' 1-based place in the list they are the next page of, [after] the rows before; a repeat's is its first. */
+private fun placesOf(items: List<Item>, after: Int = 0): Map<String, Int> =
+    items.withIndex().reversed().associate { (i, item) -> item.id to after + i + 1 }
+
+private fun found(items: List<Item>, total: Int, sent: Int, places: Map<String, Int>): ServiceBrowseViewModel.Results.Found {
     val unique = items.distinctBy { it.id }
     // Duplicates dropped make the list shorter than the service counted; the shortfall is not more
     // to fetch, so the total moves down with it.
-    return ServiceBrowseViewModel.Results.Found(unique, (total - (items.size - unique.size)).coerceAtLeast(unique.size), nextIndex = sent)
+    return ServiceBrowseViewModel.Results.Found(unique, (total - (items.size - unique.size)).coerceAtLeast(unique.size), nextIndex = sent, places = places)
 }
 
 /** A stable key for a linked service: the service, plus the account so two accounts of one are distinct. */

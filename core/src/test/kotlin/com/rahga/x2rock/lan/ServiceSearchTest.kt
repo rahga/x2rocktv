@@ -111,6 +111,10 @@ class ServiceSearchTest {
     /** Whether the player refuses `SetAVTransportURI` with a UPnP fault, as one refusing a source would. */
     @Volatile private var refuseSource = false
 
+    /** Whether the player refuses `AddURIToQueue`, and the slot and count it answers one it takes with. */
+    @Volatile private var refuseAdd = false
+    @Volatile private var enqueued = 1 to 1
+
     /** What `GetMediaInfo` says the room plays from, and the queue slot `GetPositionInfo` says is playing. */
     @Volatile private var currentUri = "x-rincon-queue:RINCON_X#0"
     @Volatile private var currentTrack = 3
@@ -182,7 +186,7 @@ class ServiceSearchTest {
                     "/MusicServices/Control" -> MockResponse().setBody(listAvailableServices())
                     "/MediaRenderer/AVTransport/Control" -> {
                         val body = request.body.readUtf8().also { avTransport += it }
-                        if ("SetAVTransportURI" in body && refuseSource) {
+                        if (("SetAVTransportURI" in body && refuseSource) || ("AddURIToQueue" in body && refuseAdd)) {
                             MockResponse().setResponseCode(500).setBody(
                                 """<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>""" +
                                     """<faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>""" +
@@ -200,8 +204,8 @@ class ServiceSearchTest {
                                     """<Track>$currentTrack</Track></u:GetPositionInfoResponse>"""
                             } else {
                                 """<u:AddURIToQueueResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">""" +
-                                    """<FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued>""" +
-                                    """<NumTracksAdded>1</NumTracksAdded><NewQueueLength>1</NewQueueLength>""" +
+                                    """<FirstTrackNumberEnqueued>${enqueued.first}</FirstTrackNumberEnqueued>""" +
+                                    """<NumTracksAdded>${enqueued.second}</NumTracksAdded><NewQueueLength>${enqueued.first + enqueued.second - 1}</NewQueueLength>""" +
                                     """</u:AddURIToQueueResponse>"""
                             }
                             MockResponse().setBody("""<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>$resp</s:Body></s:Envelope>""")
@@ -596,6 +600,51 @@ class ServiceSearchTest {
     private val track = com.rahga.x2rock.smapi.Item(
         id = "track:41805683:7", title = "Your Freedom Is the End of Me", itemType = "track", summary = null, artUrl = null, container = false,
     )
+
+    private fun actions() = avTransport.map { body -> Regex("<u:(\\w+)").find(body)?.groupValues?.get(1) }
+
+    /**
+     * P-140: a track pressed in an album was sent by itself, and the room stopped when it ended. The
+     * slot is counted from where the player says the rows went in, not from the queue's start.
+     */
+    @Test fun `a track in an album plays from its row with the album queued around it`() = runBlocking {
+        enqueued = 4 to 10
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place = 3) }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
+        assertEquals(StreamStart.PLAYING, started.await())
+        val actions = actions()
+        val cleared = actions.indexOf("RemoveAllTracksFromQueue")
+        val added = actions.indexOf("AddURIToQueue")
+        val seek = actions.indexOf("Seek")
+        assertTrue("replaced, added, sought, in that order: $actions", cleared in 0 until added && added < seek)
+        assertTrue("the album whole, not the track", "x-rincon-cpcontainer:1004206calbum%3a9" in avTransport[added])
+        assertTrue(avTransport[seek], "<Target>6</Target>" in avTransport[seek])
+        assertEquals(0, fake.commandsNamed("loadContent"))
+    }
+
+    /** A row the player did not add has no slot: another track must not start in its place. */
+    @Test fun `a track past what the player added plays by itself`() = runBlocking {
+        enqueued = 1 to 2
+        playsAlone(place = 3)
+    }
+
+    @Test fun `a track in an album the player refuses plays by itself`() = runBlocking {
+        refuseAdd = true
+        playsAlone(place = 1)
+    }
+
+    private suspend fun playsAlone(place: Int) = kotlinx.coroutines.coroutineScope {
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place) }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "loadContent" }
+        fake.awaitCommand(10_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
+        started.await()
+        assertEquals(track.id, fake.lastCommandBody("loadContent")!!.getAsJsonObject("id").get("objectId").asString)
+        assertTrue("no slot was sought: ${actions()}", "Seek" !in actions())
+    }
 
     /** Qobuz publishes no favourite-shaped ratings, so its favourites are SMAPI's own create/delete. */
     @Test fun `a favourite is created and deleted where no rating says how`() = runBlocking {

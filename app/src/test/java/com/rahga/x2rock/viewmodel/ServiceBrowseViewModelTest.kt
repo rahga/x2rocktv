@@ -60,6 +60,9 @@ class ServiceBrowseViewModelTest {
     /** The Authorization header the browse endpoint was last sent. */
     @Volatile private var browseAuth: String? = null
 
+    /** Every UPnP transport request body, in order. */
+    private val transport = java.util.concurrent.CopyOnWriteArrayList<String>()
+
     /** Every SMAPI request body, in order. */
     private val smapiCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -95,6 +98,7 @@ class ServiceBrowseViewModelTest {
                             "<id>dups</id><index>0</index>" in body -> pageOf(listOf(0, 1, 1), total = 4)
                             "<id>dups</id><index>2</index>" in body -> pageOf(listOf(1), total = 4)
                             "<id>dups</id><index>3</index>" in body -> pageOf(listOf(3), total = 4)
+                            "<id>repeat</id>" in body -> pageOf(listOf(0, 1, 1, 2), total = 4)
                             "<id>long</id><index>0</index>" in body -> page(0, 2, total = 3)
                             "<id>long</id><index>2</index>" in body -> page(2, 1, total = 3)
                             "<id>$BOOK</id>" in body -> CHAPTERS
@@ -110,7 +114,14 @@ class ServiceBrowseViewModelTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (request.path == "/MusicServices/Control") MockResponse().setBody(services())
-                    else MockResponse().setBody("<s:Envelope><s:Body><u:Resp/></s:Body></s:Envelope>")
+                    else {
+                        val body = request.body.readUtf8().also { transport += it }
+                        MockResponse().setBody(
+                            if ("<u:AddURIToQueue" in body) "<s:Envelope><s:Body><u:AddURIToQueueResponse><FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued>" +
+                                "<NumTracksAdded>4</NumTracksAdded><NewQueueLength>4</NewQueueLength></u:AddURIToQueueResponse></s:Body></s:Envelope>"
+                            else "<s:Envelope><s:Body><u:Resp/></s:Body></s:Envelope>"
+                        )
+                    }
             }
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
@@ -467,6 +478,61 @@ class ServiceBrowseViewModelTest {
         } as ServiceBrowseViewModel.Results.Found
         assertEquals(listOf("t0", "t1", "t3"), all.items.map { it.id })
         assertFalse(all.hasMore)
+    }
+
+    private suspend fun soughtSlot(): String = withTimeout(5_000) {
+        while (transport.none { "<u:Seek" in it }) delay(20)
+        Regex("<Target>(\\d+)</Target>").find(transport.first { "<u:Seek" in it })!!.groupValues[1]
+    }
+
+    /**
+     * P-140: a playlist's track plays on into the rest of it, from its row in the service's list — the
+     * fourth here, shown third because the list drops a repeat, and read with the second page.
+     */
+    @Test fun `a track in a playlist starts the playlist at the service's own row`() = runBlocking {
+        viewModel.open(ready().first { it.service.id == "31" })
+        found()
+        viewModel.select(com.rahga.x2rock.smapi.Item("dups", "Dups", "playlist", null, null, container = true)) {}
+        withTimeout(5_000) { viewModel.results.first { (it as? ServiceBrowseViewModel.Results.Found)?.items?.size == 2 } }
+        viewModel.loadMore()
+        val all = withTimeout(5_000) { viewModel.results.first { (it as? ServiceBrowseViewModel.Results.Found)?.items?.size == 3 } }
+            as ServiceBrowseViewModel.Results.Found
+        viewModel.select(all.items.last()) {}
+        assertEquals("4", soughtSlot())
+        assertTrue(transport.any { "<u:AddURIToQueue" in it && "1004206cdups" in it })
+        assertEquals(0, fake.commandsNamed("loadContent"))
+    }
+
+    /** A repeat inside a page counts too, and is itself played from where it comes first. */
+    @Test fun `a repeat within a page keeps its row`() = runBlocking {
+        viewModel.open(ready().first { it.service.id == "31" })
+        found()
+        viewModel.browse("repeat", "Repeat")
+        val page = withTimeout(5_000) { viewModel.results.first { (it as? ServiceBrowseViewModel.Results.Found)?.items?.size == 3 } }
+            as ServiceBrowseViewModel.Results.Found
+        assertEquals(mapOf("t0" to 1, "t1" to 2, "t2" to 4), page.places)
+    }
+
+    /** The same from a Sonos favourite, whose own Play loads the favourite, and from the item's menu. */
+    @Test fun `a track in a favourite's album, played from its menu, starts the album at its row`() = runBlocking {
+        val groupId = fake.groupId(household)
+        ready()
+        val fromFavorite = ServiceBrowseViewModel(household, SavedStateHandle(mapOf(
+            "groupId" to groupId, "service" to "31:sn_14", "container" to "long", "title" to "Long", "favorite" to "84", "kind" to "album",
+        )), PrimaryAccounts(FakePreferences()), PreferredServices(FakePreferences()), AppleMusicSetting(FakePreferences(), household))
+        val tracks = withTimeout(5_000) { fromFavorite.results.first { it is ServiceBrowseViewModel.Results.Found } }
+            as ServiceBrowseViewModel.Results.Found
+        fromFavorite.menu.playNow(ServiceItemMenu.Target.Service(fromFavorite.active.value!!, tracks.items[1])) {}
+        assertEquals("2", soughtSlot())
+        assertEquals(0, fake.commandsNamed("loadContent"))
+    }
+
+    /** A track found by searching belongs to no list, and still plays by itself. */
+    @Test fun `a track outside an album or playlist plays by itself`() = runBlocking {
+        viewModel.open(ready().first { it.service.id == "31" })
+        viewModel.select(found().first { !it.container }) {}
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "loadContent" }
+        assertTrue(transport.none { "<u:AddURIToQueue" in it })
     }
 
     /** A container longer than one answer is read on as the list nears its end, not cut short. */

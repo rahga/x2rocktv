@@ -3,6 +3,13 @@
 Each release is tagged `v<version>` and its build takes that as its version name. Version codes
 rise by one with every build that leaves the developer's machine.
 
+## Unreleased
+
+### Fixed
+
+- Choosing a track inside an album or playlist plays on from it through the rest, instead of playing
+  that one track and stopping.
+
 ## 0.1.4 — the player says more, and a long round of repairs
 
 ### New

@@ -896,6 +896,11 @@ the Sonos app" and `lan-transport.md`'s "A service item". What it settled:
   `CreateObject FV:2` works for a current track; earlier empty-resource shortcut failures did not
   prove otherwise. See `TrackFavorites.kt` and `docs/lan-transport.md` (T-31).
 - **A favourite says `REPLACE`.** `loadFavorite` appended an album to the queue without it.
+- **A track pressed inside an album or playlist plays on into the rest of it** (P-140, 2026-12-29;
+  `playFromContainer`): the queue is replaced by the whole container, started at that row. Sent alone
+  it played once and the room stopped. The row is its place in the *service's* list, repeats counted,
+  since the screen drops them; where the player refuses the container, or did not add that many rows,
+  the track plays alone. A track from Search, and a book's chapter, still play alone.
 - **The content colour is provided once, at the root** (`X2RockTheme`). tv-material derives a
   transparent container's content colour from `LocalContentColor`, whose default is black, and the
   home screen has no Surface at its root: the pane, the room panel's title and every room name drew

@@ -183,7 +183,7 @@ fun X2RockNavGraph() {
                 onOpenFavorite = { opened, serviceKey, containerId, favorite ->
                     // An artist is a place, not a whole to play: it opens as search opens one.
                     if (favorite.resource?.type == "ARTIST") openService(opened, serviceKey, containerId, favorite.name, kind = "artist")
-                    else openService(opened, serviceKey, containerId, favorite.name, favorite.id)
+                    else openService(opened, serviceKey, containerId, favorite.name, favorite.id, kind = favorite.resource?.type.orEmpty().lowercase())
                 },
                 onPlayed = { played(entry) },
                 playerViewModel = playerViewModel

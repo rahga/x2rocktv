@@ -31,6 +31,8 @@ class ServiceItemMenu(
     private val scope: CoroutineScope,
     private val notice: TransientNotice,
     private val guard: StartGuard,
+    /** What playing one item does; a list whose rows belong together plays on from it instead. */
+    private val playItem: suspend (LinkedService, Item) -> StreamStart = { linked, item -> household.startServiceItem(groupId(), linked, item) },
     private val keyOf: (Target) -> String,
 ) {
     /** What a menu is for: a service's item, or an Apple Music search result. */
@@ -142,7 +144,7 @@ class ServiceItemMenu(
                 is Target.Apple -> { household.playAppleMusic(groupId(), target.item, appleAccount()); StreamStart.PLAYING }
                 is Target.Service ->
                     if (ServiceContent.opens(target.item)) household.playServiceItem(groupId(), target.linked, target.item)
-                    else household.startServiceItem(groupId(), target.linked, target.item)
+                    else playItem(target.linked, target.item)
             }
         }
 

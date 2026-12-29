@@ -1670,6 +1670,33 @@ class SonosHousehold(
         else playServiceItem(groupId, linked, item)
 
     /**
+     * Play [item], the [place]th row (1-based) of [container]'s own list, with the rest of the
+     * container around it: the queue is replaced by the whole container and started at that row.
+     * Sent by itself, as [playServiceItem] does, the room stopped when the one track ended (P-140).
+     *
+     * [place] counts what the **service** lists, so a caller that hides repeats must count them. What
+     * a queue cannot take, a container the player refuses, a row that is not among those it added,
+     * and a queue that would not start all play the item alone instead.
+     */
+    suspend fun playFromContainer(groupId: String, linked: LinkedService, container: Item, item: Item, place: Int): StreamStart {
+        val queueable = !item.container && container.container && !ServiceContent.isResumable(container) &&
+            ServiceContent.canEnqueue(container, linked.service.id) && ServiceContent.canEnqueue(item, linked.service.id) &&
+            ServiceContent.cdudn(linked.service.serviceType, linked.selector) != null
+        if (!queueable) return startServiceItem(groupId, linked, item)
+        val startsBefore = _groupStates.value[groupId]?.playStarts ?: 0
+        clearQueue(groupId)
+        val slot = try {
+            queueServiceItem(groupId, linked, container).slotOf(place)
+        } catch (_: UpnpRefusedException) {
+            null
+        }
+        if (slot == null) return playServiceItem(groupId, linked, item)
+        skipToQueueItem(groupId, slot)
+        val started = awaitPlayStart(groupId, startsBefore, minOf(settleMillis, STREAM_START_MILLIS))
+        return if (started == StreamStart.SILENT) playServiceItem(groupId, linked, item) else started
+    }
+
+    /**
      * Where [book] resumes — the chapter its service has the listener in, and how far into it — or
      * null where it keeps no place. One `getMetadata` of a single chapter: the place comes with it.
      */
@@ -1704,14 +1731,14 @@ class SonosHousehold(
      * fetched. Fails for a container of containers (an artist), which a queue cannot take, and for
      * a service the player's type list gives no cdudn for.
      */
-    suspend fun queueServiceItem(groupId: String, linked: LinkedService, listed: Item, next: Boolean = false) {
+    suspend fun queueServiceItem(groupId: String, linked: LinkedService, listed: Item, next: Boolean = false): Upnp.Enqueued {
         val item = playable(listed)
         require(ServiceContent.canEnqueue(item, linked.service.id)) { "${item.title} is not something a queue can hold" }
         val cdudn = ServiceContent.cdudn(linked.service.serviceType, linked.selector)
             ?: error("${linked.service.name} has no account to queue through")
         val uri = ServiceContent.enqueueUri(item, linked.service.id, linked.accountId?.removePrefix("sn_"))
         val hostname = coordinatorHostname(groupId)
-        upnp.addToQueue(hostname, uri, ServiceContent.enqueueDidl(item, cdudn), if (next) nextSlot(hostname) else 0)
+        return upnp.addToQueue(hostname, uri, ServiceContent.enqueueDidl(item, cdudn), if (next) nextSlot(hostname) else 0)
     }
 
     /**

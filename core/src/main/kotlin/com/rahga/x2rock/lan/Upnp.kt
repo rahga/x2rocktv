@@ -267,14 +267,24 @@ class Upnp(
      * **"Next" is a position, not a flag**: `EnqueueAsNext` on its own still appends (x2rock,
      * verified), so a caller wanting "play next" names the slot after the current track.
      */
-    suspend fun addToQueue(hostname: String, uri: String, metadata: String, position: Int = 0): Unit = withContext(Dispatchers.IO) {
-        transport(
+    suspend fun addToQueue(hostname: String, uri: String, metadata: String, position: Int = 0): Enqueued = withContext(Dispatchers.IO) {
+        val reply = parse(transport(
             hostname, "AddURIToQueue",
             "EnqueuedURI" to uri,
             "EnqueuedURIMetaData" to metadata,
             "DesiredFirstTrackNumberEnqueued" to position.toString(),
             "EnqueueAsNext" to if (position > 0) "1" else "0",
+        ))
+        Enqueued(
+            first = reply.text("FirstTrackNumberEnqueued")?.trim()?.toIntOrNull() ?: 0,
+            added = reply.text("NumTracksAdded")?.trim()?.toIntOrNull() ?: 0,
         )
+    }
+
+    /** Where [addToQueue] put things: the 1-based slot of the [first] row, and how many were [added]. */
+    data class Enqueued(val first: Int, val added: Int) {
+        /** The slot of the [n]th row added, 1-based, or `null` where that many were not. */
+        fun slotOf(n: Int): Int? = if (first > 0 && n in 1..added) first + n - 1 else null
     }
 
     /**
