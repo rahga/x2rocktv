@@ -175,7 +175,7 @@ data class HomeTheaterFormat(
  *
  * `playerVolume:1` does not carry them and no event announces them, so they are read from
  * `settings:1 getPlayerSettings` and nowhere else. Read-only over the Control API — writing
- * answers `ERROR_NO_PERMISSION` and goes over UPnP instead; see `Upnp.setEq`.
+ * answers `ERROR_NO_PERMISSION` and goes over UPnP instead; see `Upnp.setEqValue`.
  *
  * The block is present on every player and inert on anything without an HDMI socket, so it
  * is worth reading only for a soundbar.

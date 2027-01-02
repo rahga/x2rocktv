@@ -161,10 +161,8 @@ private val SHORTCUT_PREFIX = Regex("^[0-9a-f]{8}")
 private val SHORTCUT_SERVICE = Regex("^SA_RINCON(\\d+)_")
 
 /**
- * The `<Data name="…">` rows of a `LocalBatteryStatus` block, or null where there is none. **The
- * populated shape is x2rock's, not a capture**: no household this was built against has a portable.
- * A tester's Move 1 (issue #2, 2026-11-03) showed its level through this parse, dropping a few percent
- * off its base and saying so, so the shape holds; its raw reply is still owed as a fixture (PUNCH P-16).
+ * The `<Data name="…">` rows of a `LocalBatteryStatus` block, or null where there is none, as a
+ * tester's Move 1 sends it (issue #2; `status.batterystatus.move1.xml`).
  */
 internal fun parseBattery(body: String): Battery? {
     val root = runCatching { Xml.parse(body) }.getOrNull() ?: return null
@@ -313,14 +311,6 @@ class Upnp(
                 ?: throw IOException("the speaker did not confirm the save; check Browse before trying again")
         }
 
-    /**
-     * Remove the Sonos favourite [objectId] (`FV:2/<n>`). An empty reply; one already gone is refused
-     * 701 (office, 2026-10-16).
-     */
-    internal suspend fun destroyFavorite(hostname: String, objectId: String): Unit = withContext(Dispatchers.IO) {
-        soap(hostname, Service.CONTENT_DIRECTORY, "DestroyObject", listOf("ObjectID" to objectId))
-    }
-
     /** Empty the queue. Asks for no `UpdateID`: there is no wrong track to remove. */
     suspend fun clearQueue(hostname: String): Unit = withContext(Dispatchers.IO) {
         transport(hostname, "RemoveAllTracksFromQueue")
@@ -335,7 +325,10 @@ class Upnp(
         envelope.text("AssignedObjectID").orEmpty()
     }
 
-    /** Delete a saved playlist by its UPnP id (`SQ:6`). For the live suite, which tidies up after itself. */
+    /**
+     * Delete a Sonos favourite (`FV:2/<n>`) or a saved playlist (`SQ:6`) by its UPnP id. An empty
+     * reply; a favourite already gone is refused 701 (office, 2026-10-16).
+     */
     internal suspend fun destroyObject(hostname: String, objectId: String): Unit = withContext(Dispatchers.IO) {
         soap(hostname, Service.CONTENT_DIRECTORY, "DestroyObject", listOf("ObjectID" to objectId))
     }
@@ -495,26 +488,6 @@ class Upnp(
             transport(hostname, "SetAVTransportURI", "CurrentURI" to uri, "CurrentURIMetaData" to metadata)
         }
 
-    /**
-     * One of the extended-EQ toggles — `NightMode` and `DialogLevel`, which the Sonos app
-     * calls Night Sound and Speech Enhancement.
-     *
-     * The Control API *reads* these, in `settings:1 getPlayerSettings`, but refuses to write
-     * them: `ERROR_NO_PERMISSION`. So this is the only door to them and it is UPnP, which
-     * makes these the second thing here reached over UPnP, alongside the queue — and, like
-     * the queue, asked for rather than pushed. Verified on a Beam: `settings:1` accepts a
-     * subscription and then sends nothing at all for a `SetEQ` write, while a re-read sees
-     * it at once. So the caller re-reads; there is no event coming.
-     *
-     * Boolean on the hardware, despite `DialogLevel` naming a level: the level is readable
-     * but only 0 and 1 are writable here. Addressed to the *soundbar itself*, never a
-     * coordinator, because it is a property of that one speaker. A player with no HDMI
-     * socket answers UPnP 402, so callers gate on the TV-input capability first.
-     */
-    suspend fun setEq(hostname: String, eqType: String, on: Boolean): Unit = withContext(Dispatchers.IO) {
-        rendering(hostname, "SetEQ", "EQType" to eqType, "DesiredValue" to if (on) "1" else "0")
-    }
-
     /** One EQ type's value, as `GetEQ` answers it: `CurrentValue`. A type the player lacks is UPnP 402. */
     suspend fun eq(hostname: String, eqType: String): Int = withContext(Dispatchers.IO) {
         parse(rendering(hostname, "GetEQ", "EQType" to eqType)).text("CurrentValue")?.trim()?.toIntOrNull()
@@ -523,7 +496,18 @@ class Upnp(
 
     /**
      * An EQ type's value: a Sub's or the surrounds' level, −15..15 as the Sonos app sets them, or
-     * an enable as 0/1. For the toggles [setEq] says why the soundbar itself is addressed.
+     * an enable as 0/1 — `NightMode` and `DialogLevel` among them, which the Sonos app calls Night
+     * Sound and Speech Enhancement.
+     *
+     * The Control API *reads* those two, in `settings:1 getPlayerSettings`, but refuses to write
+     * them: `ERROR_NO_PERMISSION`. So this is the only door to them, and like the queue it is asked
+     * for rather than pushed. Verified on a Beam: `settings:1` accepts a subscription and then sends
+     * nothing at all for a `SetEQ` write, while a re-read sees it at once. So the caller re-reads;
+     * there is no event coming.
+     *
+     * `DialogLevel` names a level that is readable, but only 0 and 1 are writable here. Addressed to
+     * the *soundbar itself*, never a coordinator, because it is a property of that one speaker. A
+     * player with no HDMI socket answers UPnP 402, so callers gate on the TV-input capability first.
      */
     suspend fun setEqValue(hostname: String, eqType: String, value: Int): Unit = withContext(Dispatchers.IO) {
         rendering(hostname, "SetEQ", "EQType" to eqType, "DesiredValue" to value.toString())
@@ -727,7 +711,7 @@ class Upnp(
     }
 
     /** `Browse FV:2`: every Sonos favourite, as DIDL. */
-    internal suspend fun favoritesDidl(hostname: String): String {
+    internal suspend fun favoritesDidl(hostname: String): String = withContext(Dispatchers.IO) {
         val envelope = parse(
             soap(
                 hostname, Service.CONTENT_DIRECTORY, "Browse",
@@ -741,7 +725,7 @@ class Upnp(
                 ),
             ),
         )
-        return envelope.text("Result").orEmpty()
+        envelope.text("Result").orEmpty()
     }
 
     // ---------------------------------------------------------------- SOAP

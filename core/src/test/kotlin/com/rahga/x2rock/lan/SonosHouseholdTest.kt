@@ -330,6 +330,21 @@ class SonosHouseholdTest {
         withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError == null } }
     }
 
+    /** Off a queue nothing walks by itself, so another title in the same source is somebody's doing. */
+    @Test fun `a playback error off a queue clears on a new track of the same source`() = runBlocking<Unit> {
+        connected()
+        val groupId = fake.groupId(household)
+        fake.pushFixture("stationMetadataStatus", groupId)
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.isRadio == true } }
+        fake.pushFixture("playbackError", groupId)
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError != null } }
+
+        val next = FakePlayer.fixture("event.stationMetadataStatus.json")
+        next.getAsJsonObject("currentItem").getAsJsonObject("track").addProperty("name", "Another song")
+        fake.push("playbackMetadata:1", "metadataStatus", next.toString(), groupId)
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError == null } }
+    }
+
     /**
      * P-95: a lapsed Saavn queue. The player fails each track naming Saavn, then gives up with an
      * error naming nothing; that last one used to replace them, and the pane said only "found
@@ -832,6 +847,16 @@ class SonosHouseholdTest {
         withTimeout(5_000) { household.state.first { it.upnpOff } }
         fake.setUpnpAllowed(true)
         withTimeout(5_000) { household.state.first { !it.upnpOff } }
+    }
+
+    /** The session's answer goes with the session: one not read again reads as on, as the transport does. */
+    @Test fun `a UPnP switch that cannot be read again after a reconnect reads as on`() = runBlocking<Unit> {
+        connected()
+        fake.setUpnpAllowed(false)
+        withTimeout(5_000) { household.state.first { it.upnpOff } }
+        fake.refuse("getSettingsGroup")
+        household.onNetworkChanged()
+        withTimeout(10_000) { household.state.first { it.connected && !it.upnpOff } }
     }
 
     /** Every settings group's version rides in every event; only a moved `security` is news. */

@@ -282,10 +282,10 @@ class FakePlayer(
     /** The `authorization` field of the last command received, as sent. */
     @Volatile var lastAuthorization: String? = null
 
-    /** Refuse every [command] from now on, the way a real player says no: `globalError`. */
     /** What `getFavorites` answers: the captured list, for a test to take a row out of. */
     @Volatile var favorites: JsonObject = fixture("getFavorites.reply.json")
 
+    /** Refuse every [command] from now on, the way a real player says no: `globalError`. */
     fun refuse(command: String, errorCode: String = "ERROR_COMMAND_FAILED") {
         refused[command] = errorCode
     }

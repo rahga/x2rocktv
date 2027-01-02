@@ -21,6 +21,7 @@ import java.io.IOException
 import java.net.Inet4Address
 import java.net.URLEncoder
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 /**
  * A developer's own registered Sonos Control integration (T-27): its key, its secret, and the
@@ -65,8 +66,12 @@ class SonosAccount(
     private val base: String = "https://api.sonos.com",
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
-    private val client = client.newBuilder().build()
+    /** Bounded whole: every LAN command waits on [bearer], and so on this when a token has aged. */
+    private val client = client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
     private val lock = Mutex()
+
+    /** When a refresh last found Sonos out of reach, on [now]'s clock; `null` once one got through. */
+    private var unreachableAt: Long? = null
 
     private val _signedIn = MutableStateFlow(store.load() != null)
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
@@ -79,30 +84,34 @@ class SonosAccount(
     /** Redeem the code the redirect carried, and keep the token. */
     suspend fun finish(code: String) {
         val token = post("grant_type=authorization_code&code=${encode(code)}&redirect_uri=${encode(integration.redirect)}")
-        lock.withLock { store.save(token) }
+        lock.withLock { store.save(token); unreachableAt = null }
         _signedIn.value = true
     }
 
     /**
      * The access token to send, refreshed first if it is about to run out; `null` when not signed in.
      * A refresh Sonos refuses (the grant revoked in the account) signs out; one that cannot reach Sonos
-     * keeps the held token while it lasts, and the next call tries again.
+     * keeps the held token while it lasts, and is not tried again for [RETRY_SECONDS]: tried by every
+     * command, an internet connection that was down stalled control of speakers on the LAN.
      */
     suspend fun bearer(): String? = lock.withLock {
         val held = store.load() ?: return@withLock null
         if (held.freshAt(now())) return@withLock held.accessToken
+        fun whileItLasts() = held.accessToken.takeIf { now() < held.obtainedAt + held.expiresIn }
+        if (unreachableAt?.let { now() - it in 0 until RETRY_SECONDS } == true) return@withLock whileItLasts()
         try {
             post("grant_type=refresh_token&refresh_token=${encode(held.refreshToken)}")
                 // Sonos may answer a refresh without a new refresh token; the old one stands then.
                 .let { if (it.refreshToken.isEmpty()) it.copy(refreshToken = held.refreshToken) else it }
-                .also(store::save).accessToken
+                .also(store::save).accessToken.also { unreachableAt = null }
         } catch (e: SignInException) {
             store.save(null)
             _signedIn.value = false
             null
         } catch (e: IOException) {
             // Sonos out of reach: the held token serves until it actually expires.
-            held.accessToken.takeIf { now() < held.obtainedAt + held.expiresIn }
+            unreachableAt = now()
+            whileItLasts()
         }
     }
 
@@ -138,6 +147,7 @@ class SonosAccount(
     companion object {
         const val SCOPE = "playback-control-all"
         const val REFRESH_MARGIN_SECONDS = 600L
+        const val RETRY_SECONDS = 60L
     }
 }
 

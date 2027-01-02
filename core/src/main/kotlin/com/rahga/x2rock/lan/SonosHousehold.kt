@@ -639,7 +639,7 @@ class SonosHousehold(
             val choices = households.map { (household, players) ->
                 val seed = players.first()
                 seed.hostname?.let { addressBook.register(it, seed.address) }
-                val label = seed.hostname?.let { runCatching { upnp.zoneName(it) }.getOrNull() } ?: seed.address.hostAddress
+                val label = seed.hostname?.let { catching { upnp.zoneName(it) }.getOrNull() } ?: seed.address.hostAddress
                 HouseholdChoice(household, label, seed)
             }.sortedBy { it.label }
             _state.update { it.copy(householdChoices = choices) }
@@ -786,6 +786,8 @@ class SonosHousehold(
                     connected = false,
                     error = if (refused) AUTHENTICATION_REQUIRED else e.message ?: e.toString(),
                     reconnecting = false,
+                    // A question this attempt did not ask is another network's: its systems are not here.
+                    householdChoices = if (e is HouseholdChoiceNeeded) it.householdChoices else emptyList(),
                 )
             }
             throw e
@@ -843,9 +845,8 @@ class SonosHousehold(
      * best-effort.
      *
      * So a member's socket is evicted, its speaker's level withdrawn rather than left showing
-     * a value nothing will update, and nothing else happens. It comes back with the next
-     * `groups:1` event, whose catch-up resubscribes every player — and a speaker dropping off
-     * or rejoining is itself a topology change. A loss from a socket no longer in the pool, a
+     * a value nothing will update, and nothing else happens. The catch-up, which resubscribes
+     * every player, brings it back: by itself, retried, and on any `groups:1` event (P-58). A loss from a socket no longer in the pool, a
      * previous session's, is ignored.
      */
     private fun handleLoss(socket: SonosSocket, cause: Throwable) {
@@ -899,7 +900,8 @@ class SonosHousehold(
         synchronized(this) { keptAccounts = null; appleAccount = null }
         lastReread = null
         categoryCache.clear()
-        _state.update { it.copy(connected = false) }
+        // As the transport's own flag, cleared with the session: a switch not read again reads as on.
+        _state.update { it.copy(connected = false, upnpOff = false) }
     }
 
     /**
@@ -1031,28 +1033,20 @@ class SonosHousehold(
     /** The household's Sonos favourites as things an alarm can play. */
     suspend fun alarmPrograms(): List<AlarmProgram> = upnp.favoritePrograms(anyHostname())
 
-    /**
-     * Arm or disarm alarm [id]. Read fresh and written back whole, `Enabled` alone changed: the
-     * player takes only a complete record, and one read earlier may be stale — another controller
-     * could have moved the time since, which writing the old record would quietly undo.
-     */
-    suspend fun setAlarmEnabled(id: Int, enabled: Boolean) {
-        val hostname = anyHostname()
-        val alarm = upnp.listAlarms(hostname).firstOrNull { it.id == id }
-            ?: throw IOException("that alarm is no longer in this system")
-        if (alarm.enabled == enabled) return
-        upnp.updateAlarm(hostname, alarm.copy(enabled = enabled))
-    }
+    /** Arm or disarm alarm [id]; see [editAlarm]. */
+    suspend fun setAlarmEnabled(id: Int, enabled: Boolean) = editAlarm(id) { it.copy(enabled = enabled) }
 
     /**
-     * Change alarm [id] as [change] says, on a fresh read written back whole, for the reason
-     * [setAlarmEnabled] gives: one read earlier may be stale, and the player takes only a whole record.
+     * Change alarm [id] as [change] says, on a fresh read written back whole: the player takes only
+     * a complete record, and one read earlier may be stale — another controller could have moved the
+     * time since, which writing the old record would quietly undo. Nothing changed, nothing is written.
      */
     suspend fun editAlarm(id: Int, change: (Alarm) -> Alarm) {
         val hostname = anyHostname()
         val alarm = upnp.listAlarms(hostname).firstOrNull { it.id == id }
             ?: throw IOException("that alarm is no longer in this system")
-        upnp.updateAlarm(hostname, change(alarm).copy(id = id))
+        val changed = change(alarm).copy(id = id)
+        if (changed != alarm) upnp.updateAlarm(hostname, changed)
     }
 
     /** Delete alarm [id]. One already gone (800) is what was asked for, and is not a failure. */
@@ -1440,7 +1434,9 @@ class SonosHousehold(
     }
 
     /**
-     * The accounts the household stores, read off the player at [hostname]; empty when it sends none.
+     * The accounts the household stores, read off its first room's player. One that sends nothing
+     * throws, as one out of reach does: a callback missed once, kept as "no accounts", hid every
+     * service needing one until the next connection. The caller's back-off says when to ask again.
      * Each read is recorded in [accountsRead], since an empty answer is how a firmware that stops
      * publishing them, or changes their format, would first show — as services vanishing from browse
      * and search with no word why.
@@ -1455,24 +1451,16 @@ class SonosHousehold(
         val salt = speakerSalt
             ?: return emptyList<StoredAccount>().also { record(StoredAccountsRead(0, "this build does not read stored sign-ins")) }
         val ip = addressBook.lookup(hostname).firstOrNull()?.hostAddress
-        val envelope = try {
-            ip?.let { accountCapture(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Recorded like every other read: an unreachable speaker throws rather than sending none.
-            record(StoredAccountsRead(0, "the speaker could not be reached"))
-            throw e
-        } ?: return emptyList<StoredAccount>().also { record(StoredAccountsRead(0, "the speaker sent none")) }
-        val accounts = try {
-            // The decrypt key is the short household id (`Sonos_xxx`), not the long form.
-            StoredAccounts.decryptAccounts(envelope, household.substringBefore('.'), salt)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            record(StoredAccountsRead(0, "they could not be read (${e.message ?: e.javaClass.simpleName})"))
-            throw e
+        val envelope = catching { ip?.let { accountCapture(it) } }
+            .onFailure { record(StoredAccountsRead(0, "the speaker could not be reached")) }.getOrThrow()
+        if (envelope == null) {
+            record(StoredAccountsRead(0, "the speaker sent none"))
+            throw IOException("the speaker sent no stored sign-ins")
         }
+        // The decrypt key is the short household id (`Sonos_xxx`), not the long form.
+        val accounts = catching { StoredAccounts.decryptAccounts(envelope, household.substringBefore('.'), salt) }
+            .onFailure { record(StoredAccountsRead(0, "they could not be read (${it.message ?: it.javaClass.simpleName})")) }
+            .getOrThrow()
         val withTokens = accounts.count { it.hasToken }
         record(StoredAccountsRead(withTokens, "the speaker sent none with a sign-in".takeIf { withTokens == 0 }))
         return accounts
@@ -1508,13 +1496,7 @@ class SonosHousehold(
             val last = lastReread
             if (last != null && System.nanoTime() - last.first < REREAD_KEEP_NANOS) return@withLock last.second
             val session = generation
-            val read = try {
-                storedAccounts(session)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
+            val read = catching { storedAccounts(session) }.getOrNull()
             if (generation == session) lastReread = System.nanoTime() to read
             read
         } ?: return null
@@ -1643,7 +1625,7 @@ class SonosHousehold(
     private suspend fun playServiceProgram(groupId: String, linked: LinkedService, item: Item): StreamStart {
         val cdudn = ServiceContent.cdudn(linked.service.serviceType, linked.selector)
         val hostname = coordinatorHostname(groupId)
-        val startsBefore = _groupStates.value[groupId]?.playStarts ?: 0
+        val before = groupState(groupId)
         val set = cdudn != null && try {
             upnp.setTransportUri(
                 hostname,
@@ -1655,11 +1637,11 @@ class SonosHousehold(
             false
         }
         if (!set) return playStream(groupId, smapi.mediaUri(linked.service, linked.token, item.id), item.title)
-        play(groupId)
+        unansweredIsFine { play(groupId) }
         // Confirmed as a stream's start is: a program can take a moment to buffer, so a slow
         // start is STARTING, not a failure — and a room left idle is SILENT, said so rather than
         // waited out for nothing, which this used to do.
-        return awaitPlayStart(groupId, startsBefore, STREAM_START_MILLIS)
+        return awaitPlayStart(groupId, before, STREAM_START_MILLIS)
     }
 
     /**
@@ -1686,26 +1668,37 @@ class SonosHousehold(
             ServiceContent.canEnqueue(container, linked.service.id) && ServiceContent.canEnqueue(item, linked.service.id) &&
             ServiceContent.cdudn(linked.service.serviceType, linked.selector) != null
         if (!queueable) return startServiceItem(groupId, linked, item)
-        val startsBefore = _groupStates.value[groupId]?.playStarts ?: 0
-        clearQueue(groupId)
         val slot = try {
+            clearQueue(groupId)
             queueServiceItem(groupId, linked, container).slotOf(place)
         } catch (_: UpnpRefusedException) {
             null
         }
         if (slot == null) return playServiceItem(groupId, linked, item)
         // Counted from here: what this queue replaced may have been failing until it went.
-        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
-        skipToQueueItem(groupId, slot)
-        val started = awaitPlayStart(groupId, startsBefore, minOf(settleMillis, STREAM_START_MILLIS))
+        val before = groupState(groupId)
+        try {
+            unansweredIsFine { skipToQueueItem(groupId, slot) }
+        } catch (_: UpnpRefusedException) {
+            return playServiceItem(groupId, linked, item)
+        }
+        val started = awaitPlayStart(groupId, before, minOf(settleMillis, STREAM_START_MILLIS))
         if (started != StreamStart.SILENT) return started
-        serviceFailureSince(groupId, errorsBefore)?.let { throw IOException(it) }
+        serviceFailureSince(groupId, before.playErrors)?.let { throw IOException(it) }
         return playServiceItem(groupId, linked, item)
     }
 
     /** What the player said of the service, if it has failed to play something since [errorsBefore]. */
     private fun serviceFailureSince(groupId: String, errorsBefore: Int): String? =
-        _groupStates.value[groupId]?.takeIf { it.playErrors > errorsBefore }?.lastError?.serviceFailure()
+        groupState(groupId).takeIf { it.playErrors > errorsBefore }?.lastError?.serviceFailure()
+
+    /**
+     * [press] a play whose answer may be lost: no reply is not no, and a player that stalled past the
+     * timeout may still start. Only for a press that [awaitPlayStart] judges next.
+     */
+    private inline fun unansweredIsFine(press: () -> Unit) {
+        try { press() } catch (_: ReplyTimeoutException) { }
+    }
 
     /**
      * Where [book] resumes — the chapter its service has the listener in, and how far into it — or
@@ -1789,7 +1782,7 @@ class SonosHousehold(
         // and by what plays: even an acknowledged load can briefly resume the old content
         // before the load takes over (x2rock's hardware capture, 2026-10-08).
         val before = _groupStates.value[groupId]?.let { it.track?.id to it.container?.name }
-        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
+        val errorsBefore = groupState(groupId).playErrors
         try {
             groupCommand(
                 groupId, "playback:1", "loadContent",
@@ -1853,14 +1846,14 @@ class SonosHousehold(
         val accounts = searchableServices().filter { it.service.id == item.id.serviceId }
         val linked = accounts.firstOrNull { it.accountId == item.id.accountId } ?: accounts.firstOrNull()
             ?: error("${item.name} is from a service this system no longer has")
-        val startsBefore = _groupStates.value[groupId]?.playStarts ?: 0
         clearQueue(groupId)
         queueServiceItem(
             groupId, linked,
             Item(item.id.objectId, item.name, item.type, summary = null, artUrl = null, container = item.type != "track"),
         )
-        skipToQueueItem(groupId, 1)
-        if (awaitPlayStart(groupId, startsBefore, STREAM_START_MILLIS) == StreamStart.SILENT) {
+        val before = groupState(groupId)
+        unansweredIsFine { skipToQueueItem(groupId, 1) }
+        if (awaitPlayStart(groupId, before, STREAM_START_MILLIS) == StreamStart.SILENT) {
             throw IOException("${item.name} was queued but did not start playing")
         }
     }
@@ -1934,7 +1927,7 @@ class SonosHousehold(
     /** Remove the Sonos favourite [favoriteId], as [Favorite.id] names it. One already gone is not an error. */
     suspend fun removeFavorite(favoriteId: String) {
         try {
-            upnp.destroyFavorite(anyHostname(), "FV:2/$favoriteId")
+            upnp.destroyObject(anyHostname(), "FV:2/$favoriteId")
         } catch (e: UpnpRefusedException) {
             if (e.upnpCode != Upnp.NO_SUCH_FAVORITE) throw e
         }
@@ -1955,15 +1948,9 @@ class SonosHousehold(
     }
 
     private suspend fun favoriteShortcuts(): List<Favorite> {
-        val shortcuts = try {
-            upnp.favoriteShortcuts(anyHostname())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return emptyList()
-        }
+        val shortcuts = catching { upnp.favoriteShortcuts(anyHostname()) }.getOrDefault(emptyList())
         if (shortcuts.isEmpty()) return shortcuts
-        val linked = try { searchableServices() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val linked = catching { searchableServices() }.getOrDefault(emptyList())
         return shortcuts.map { favorite ->
             val id = favorite.resource?.id ?: return@map favorite
             val account = linked.firstOrNull { it.service.id == id.serviceId }?.accountId ?: return@map favorite
@@ -2043,26 +2030,18 @@ class SonosHousehold(
      * would refuse. Not pushed: nothing tells a controller that a rating changed, so this is
      * asked once per track and again after a press, never on a timer.
      *
-     * Costs a LAN call, and for a track with an id on an anonymous service that publishes
-     * ratings, one call to that service. Everything else stops before the internet.
+     * Costs a LAN call, and for a track with an id on a service that publishes ratings, one call to
+     * that service, with the household's own token where it needs one. Everything else stops before the internet.
      */
     suspend fun ratingState(groupId: String): RatingState? {
         if (!groupState(groupId).hasTrackId) return null
-        val rateable = try {
-            rateable(groupId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return null
-        }
+        val rateable = catching { rateable(groupId) }.getOrNull() ?: return null
         // Thumbs are for a genuine up/down service — iHeartRadio, Pandora. Deezer's map is not
         // thumbs at all but a favourite and a skip (`SAVE_TRACK`/`DELETE_TRACK`, `SKIP_TRACK`),
         // which the Sonos app draws as a heart and a ban (seen 2026-10-08); offered as that, never
         // as thumbs, which would answer "offers no up rating here".
         val m = rateable.current
-        val hasUp = RatingsMatch.find(rateable.matches, m.propname, m.value, up = true) != null
-        val hasDown = RatingsMatch.find(rateable.matches, m.propname, m.value, up = false) != null
-        if (hasUp && hasDown) return RatingState(rateable.service.name, rateable.current.selected)
+        if (m.rating(up = true) != null && m.rating(up = false) != null) return RatingState(rateable.service.name, rateable.current.selected)
         val heart = favoriteRating(m, up = true) ?: return null
         val isFavorite = heart.stringId.equals(DELETE_TRACK, ignoreCase = true)
         return RatingState(rateable.service.name, if (isFavorite) Thumb.UP else Thumb.NONE, RatingStyle.FAVORITE)
@@ -2080,7 +2059,7 @@ class SonosHousehold(
     /** Rate the track currently playing in [groupId]. Fails as [rateable] does. */
     suspend fun rate(groupId: String, up: Boolean): RateOutcome {
         val rateable = rateable(groupId)
-        val chosen = RatingsMatch.find(rateable.matches, rateable.current.propname, rateable.current.value, up)
+        val chosen = rateable.current.rating(up)
             ?: favoriteRating(rateable.current, up)
             ?: error("${rateable.service.name} offers no ${if (up) "up" else "down"} rating here")
 
@@ -2138,7 +2117,7 @@ class SonosHousehold(
             playerId, "settings:1", "getPlayerSettings",
         )
 
-    /** Night Sound, as the Sonos app names it. Leaves the Control API — see [Upnp.setEq]. */
+    /** Night Sound, as the Sonos app names it. Leaves the Control API — see [Upnp.setEqValue]. */
     suspend fun setNightMode(playerId: String, on: Boolean) = setEq(playerId, "NightMode", on)
 
     /** Speech Enhancement, as the Sonos app names it. `DialogLevel` on the wire. */
@@ -2152,7 +2131,7 @@ class SonosHousehold(
         require(TvSoundbar.hasHdmi(playerId, _state.value)) {
             "$eqType is a soundbar setting and $playerId has no TV input"
         }
-        upnp.setEq(hostnameOf(playerId), eqType, on)
+        upnp.setEqValue(hostnameOf(playerId), eqType, if (on) 1 else 0)
     }
 
     // ---------------------------------------------------------------- tone
@@ -2419,7 +2398,7 @@ class SonosHousehold(
         startMillis: Long = STREAM_START_MILLIS,
     ): StreamStart {
         val socket = coordinator(groupId)
-        val startsBefore = _groupStates.value[groupId]?.playStarts ?: 0
+        val before = groupState(groupId)
         val opened = socket.command(
             Frames.onGroup("playbackSession:1", "createSession", groupId),
             JsonObject().apply {
@@ -2440,12 +2419,12 @@ class SonosHousehold(
                 })
             },
         )
-        return awaitPlayStart(groupId, startsBefore, startMillis)
+        return awaitPlayStart(groupId, before, startMillis)
     }
 
     /**
-     * Whether [groupId] started playing afresh — [GroupState.playStarts] past [startsBefore] —
-     * within [millis], or, if not, how it was left. Decided on the last state rather than the
+     * Whether [groupId] started playing afresh — [GroupState.playStarts] past [before]'s, the room
+     * as it was when the press was made — within [millis], or, if not, how it was left. Decided on the last state rather than the
      * first: a room is briefly IDLE between taking a URL and buffering it, so an early look would
      * condemn every stream. The Control API has no STOPPED, which is UPnP's word: a stream that
      * will not play is IDLE.
@@ -2454,10 +2433,9 @@ class SonosHousehold(
      * BUFFERING when the time runs out is walking a queue it cannot play, not starting slowly. A
      * track that fails alone is skipped by the player, and the next one's start counts.
      */
-    private suspend fun awaitPlayStart(groupId: String, startsBefore: Int, millis: Long): StreamStart {
-        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
-        fun GroupState.started() = playStarts > startsBefore && playbackState.isPlaying()
-        fun GroupState.failed() = playErrors > errorsBefore
+    private suspend fun awaitPlayStart(groupId: String, before: GroupState, millis: Long): StreamStart {
+        fun GroupState.started() = playStarts > before.playStarts && playbackState.isPlaying()
+        fun GroupState.failed() = playErrors > before.playErrors
         val left = withTimeoutOrNull(millis) {
             _groupStates.map { it[groupId] }
                 .first { it != null && (it.started() || (it.failed() && it.playbackState == PlaybackStates.IDLE)) }

@@ -104,6 +104,19 @@ class SonosAccountTest {
         assertTrue("still signed in", store.held != null)
     }
 
+    /** Every LAN command asks for the token first, so each one waited out the same dead connection. */
+    @Test fun `Sonos out of reach is not asked again by every command`() = runBlocking {
+        store.held = AccountToken("a-1", "r-1", expiresIn = 1000, obtainedAt = clock - 900)
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(tokenReply("a-2"))
+        account.bearer()
+        assertEquals("a-1", account.bearer())
+        assertEquals(1, server.requestCount)
+
+        clock += SonosAccount.RETRY_SECONDS
+        assertEquals("a-2", account.bearer())
+    }
+
     @Test fun `the state carries the TV's private address and port`() {
         val state = signInState(InetAddress.getByName("192.168.86.250") as Inet4Address, 8765)
         assertTrue(state, Regex("""^192-168-86-250-8765\.[0-9a-f]{24}$""").matches(state))

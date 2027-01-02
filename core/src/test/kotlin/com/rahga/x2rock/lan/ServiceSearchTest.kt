@@ -108,11 +108,10 @@ class ServiceSearchTest {
     private val smapiCalls = CopyOnWriteArrayList<String>()
     private val avTransport = CopyOnWriteArrayList<String>()
 
-    /** Whether the player refuses `SetAVTransportURI` with a UPnP fault, as one refusing a source would. */
-    @Volatile private var refuseSource = false
+    /** AVTransport actions the player refuses with a UPnP fault, as one refusing a source would. */
+    private val refused = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** Whether the player refuses `AddURIToQueue`, and the slot and count it answers one it takes with. */
-    @Volatile private var refuseAdd = false
+    /** The slot and count the player answers an `AddURIToQueue` it takes with. */
     @Volatile private var enqueued = 1 to 1
 
     /** What `GetMediaInfo` says the room plays from, and the queue slot `GetPositionInfo` says is playing. */
@@ -186,7 +185,8 @@ class ServiceSearchTest {
                     "/MusicServices/Control" -> MockResponse().setBody(listAvailableServices())
                     "/MediaRenderer/AVTransport/Control" -> {
                         val body = request.body.readUtf8().also { avTransport += it }
-                        if (("SetAVTransportURI" in body && refuseSource) || ("AddURIToQueue" in body && refuseAdd)) {
+                        val action = soapAction(request)
+                        if (action in refused) {
                             MockResponse().setResponseCode(500).setBody(
                                 """<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>""" +
                                     """<faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>""" +
@@ -194,7 +194,9 @@ class ServiceSearchTest {
                                     """</detail></s:Fault></s:Body></s:Envelope>"""
                             )
                         } else {
-                            val resp = if ("SetAVTransportURI" in body) {
+                            val resp = if (action in setOf("RemoveAllTracksFromQueue", "Seek")) {
+                                """<u:${action}Response xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/>"""
+                            } else if ("SetAVTransportURI" in body) {
                                 """<u:SetAVTransportURIResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"/>"""
                             } else if ("GetMediaInfo" in body) {
                                 """<u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">""" +
@@ -202,6 +204,8 @@ class ServiceSearchTest {
                             } else if ("GetPositionInfo" in body) {
                                 """<u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">""" +
                                     """<Track>$currentTrack</Track></u:GetPositionInfoResponse>"""
+                            } else if (action != "AddURIToQueue") {
+                                return unknownAction()
                             } else {
                                 """<u:AddURIToQueueResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">""" +
                                     """<FirstTrackNumberEnqueued>${enqueued.first}</FirstTrackNumberEnqueued>""" +
@@ -338,6 +342,17 @@ class ServiceSearchTest {
         connected()
         household.searchableServices()
         assertEquals("the speaker sent none", household.accountsRead.value?.problem)
+    }
+
+    /** One callback missed is not "no accounts": kept as that, it hid every signed-in service for the session. */
+    @Test fun `a speaker that sent no sign-ins once is asked again`() = runBlocking {
+        val stored = envelope
+        envelope = null
+        connected()
+        assertNull(household.searchableServices().firstOrNull { it.service.id == QOBUZ })
+        envelope = stored
+        delay(RETRY_MILLIS + 100)
+        assertTrue("Qobuz, once they came", household.searchableServices().any { it.service.id == QOBUZ })
     }
 
     @Test fun `a speaker that cannot be reached for its sign-ins is recorded as such`() = runBlocking {
@@ -549,7 +564,7 @@ class ServiceSearchTest {
 
     @Test fun `a program the player refuses as a source is streamed instead`() = runBlocking {
         val groupId = connected()
-        refuseSource = true
+        refused += "SetAVTransportURI"
         val program = com.rahga.x2rock.smapi.Item(
             id = "channel:5:4:resume", title = "Main Mix", itemType = "program", summary = null, artUrl = null, container = false,
         )
@@ -631,8 +646,46 @@ class ServiceSearchTest {
     }
 
     @Test fun `a track in an album the player refuses plays by itself`() = runBlocking {
-        refuseAdd = true
+        refused += "AddURIToQueue"
         playsAlone(place = 1)
+    }
+
+    /** UPnP switched off since the screen opened: the track itself needs none of it. */
+    @Test fun `a track plays by itself where the queue cannot be cleared`() = runBlocking {
+        refused += "RemoveAllTracksFromQueue"
+        playsAlone(place = 1)
+    }
+
+    @Test fun `a track plays by itself where its slot is refused`() = runBlocking {
+        refused += "Seek"
+        playsAlone(place = 1)
+    }
+
+    /** Idle with no word why is the queue's trouble, not the service's: the track may play alone. */
+    @Test fun `a queue that stays silent is given up for the track itself`() = runBlocking<Unit> {
+        enqueued = 1 to 10
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place = 3) }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_IDLE")
+        fake.awaitCommand(15_000) { it.get("command")?.asString == "loadContent" }
+        fake.awaitCommand(10_000) { it.get("command")?.asString == "play" }
+        fake.pushFixture("metadataStatus", groupId)
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
+        assertEquals(StreamStart.PLAYING, withTimeout(5_000) { started.await() })
+    }
+
+    /** No reply is not no: a player that stalled past the timeout and then played has started. */
+    @Test fun `a play never answered is judged by whether the room plays`() = runBlocking<Unit> {
+        enqueued = 1 to 10
+        val groupId = connected()
+        fake.holdReplyAside { it.get("command")?.asString == "play" }
+        val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place = 3) }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
+        assertEquals(StreamStart.PLAYING, withTimeout(10_000) { started.await() })
+        assertEquals("played alone over what had started", 0, fake.commandsNamed("loadContent"))
+        fake.releaseReplies()
     }
 
     private fun pushError(groupId: String, name: String) =
@@ -689,7 +742,7 @@ class ServiceSearchTest {
         fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
         started.await()
         assertEquals(track.id, fake.lastCommandBody("loadContent")!!.getAsJsonObject("id").get("objectId").asString)
-        assertTrue("no slot was sought: ${actions()}", "Seek" !in actions())
+        assertTrue("no slot was sought: ${actions()}", "Seek" in refused || "Seek" !in actions())
     }
 
     /** Qobuz publishes no favourite-shaped ratings, so its favourites are SMAPI's own create/delete. */

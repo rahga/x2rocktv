@@ -66,7 +66,7 @@ object AppleMusic {
 
     /** The URI `AddURIToQueue` takes: a song is fetched, an album expanded by the player. */
     fun queueUri(item: AppleMusicItem, accountId: String): String {
-        val id = encode(item.objectId)
+        val id = ServiceContent.encodeObjectId(item.objectId)
         val sn = accountId.removePrefix("sn_")
         return when (item.kind) {
             AppleMusicItem.Kind.SONG -> "x-sonos-http:$id.mp4?sid=$SERVICE_ID&flags=8232&sn=$sn"
@@ -76,7 +76,7 @@ object AppleMusic {
 
     /** The DIDL-Lite that travels with [queueUri]: x2rock's, which the player accepted for both. */
     fun queueMetadata(item: AppleMusicItem): String {
-        val id = encode(item.objectId)
+        val id = ServiceContent.encodeObjectId(item.objectId)
         val (itemId, parent, upnpClass) = when (item.kind) {
             AppleMusicItem.Kind.SONG -> Triple("00032020$id", "-1", "object.item.audioItem.musicTrack")
             AppleMusicItem.Kind.ALBUM -> Triple("1004206c$id", "0", "object.container.album.musicAlbum")
@@ -88,7 +88,4 @@ object AppleMusic {
             cdudn = CDUDN,
         )
     }
-
-    /** `song:123` as the player writes it into a URI: the colon percent-encoded, lowercase. */
-    private fun encode(objectId: String) = objectId.replace(":", "%3a")
 }

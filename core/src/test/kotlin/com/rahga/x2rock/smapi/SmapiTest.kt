@@ -20,7 +20,7 @@ class SmapiTest {
          * iHeartRadio's real `NowPlayingRatings` block, trimmed of icon sub-elements
          * (irrelevant here) but otherwise verbatim — fetched 2026-09-12 from the manifest at
          * `https://cf.ws.sonos.com/p/m/36760215-347b-405c-a07e-90b4dff74b92`. Three states,
-         * each with its own pair of ids — the fact [RatingsMatch.find] exists to handle.
+         * each with its own pair of ids — the fact [RatingsMatch.rating] exists to handle.
          */
         const val IHEART_RATINGS = """<Presentation>
             <PresentationMap type="NowPlayingRatings">
@@ -99,24 +99,24 @@ class SmapiTest {
         // The point of the whole exercise: "thumbs up" is id 555 while unrated, 5 while
         // already down, and never the same id twice — a caller that cached "5 means up"
         // from one track would send the wrong id on the next.
-        assertEquals("555", RatingsMatch.find(matches, "unselected", "0", up = true)?.id)
-        assertEquals("55", RatingsMatch.find(matches, "thumbs_down_selected", "1", up = true)?.id)
-        assertEquals("5", RatingsMatch.find(matches, "thumbs_up_selected", "5", up = true)?.id)
+        assertEquals("555", matches.single { it.propname == "unselected" && it.value == "0" }.rating(up = true)?.id)
+        assertEquals("55", matches.single { it.propname == "thumbs_down_selected" && it.value == "1" }.rating(up = true)?.id)
+        assertEquals("5", matches.single { it.propname == "thumbs_up_selected" && it.value == "5" }.rating(up = true)?.id)
     }
 
-    @Test fun `find reads direction from the string id, not position`() {
+    @Test fun `a rating reads direction from the string id, not position`() {
         val matches = parseRatingsMap(IHEART_RATINGS)
-        val down = RatingsMatch.find(matches, "unselected", "0", up = false)
+        val down = matches.single { it.propname == "unselected" && it.value == "0" }.rating(up = false)
         assertEquals("111", down?.id)
         assertTrue(down!!.stringId.uppercase().contains("DOWN"))
     }
 
-    @Test fun `find is none for a property extended metadata never reported`() {
+    @Test fun `no state matches a property the map does not name`() {
         // The gate a Live broadcast's track falls through: its getExtendedMetadata reports
         // none of these three properties at all, so nothing here matches — no special-casing
         // "is this Live" needed anywhere in this function.
         val matches = parseRatingsMap(IHEART_RATINGS)
-        assertNull(RatingsMatch.find(matches, "some_other_property", "1", up = true))
+        assertNull(RatingsMatch.current(matches, listOf("some_other_property" to "1")))
     }
 
     @Test fun `a service with no ratings block publishes none`() {

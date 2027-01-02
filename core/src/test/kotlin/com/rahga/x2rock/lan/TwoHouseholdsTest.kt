@@ -136,6 +136,24 @@ class TwoHouseholdsTest {
         }
     }
 
+    /** The chooser was up and the device moved to a network with nothing on it: those systems are not here. */
+    @Test fun `a sweep that finds nobody takes the old question down`() = runBlocking<Unit> {
+        var found = true
+        val moved = fakeHousehold(
+            fake, scope, addressBook = PlayerAddressBook(), upnpPort = status.port,
+            ssdp = { if (found) bothHouseholds() else emptyList() },
+        )
+        try {
+            runCatching { moved.connect() }
+            assertEquals(2, moved.state.value.householdChoices.size)
+            found = false
+            runCatching { moved.connect() }
+            assertTrue(moved.state.value.householdChoices.isEmpty())
+        } finally {
+            moved.disconnect()
+        }
+    }
+
     /** The office case, SSDP dropped, with two systems on it: mDNS must not guess either. */
     @Test fun `two households found by mDNS are a question too`() = runBlocking<Unit> {
         val book = PlayerAddressBook()

@@ -10,6 +10,7 @@ import com.rahga.x2rock.lan.firstNamed
 import com.rahga.x2rock.lan.localTag
 import com.rahga.x2rock.lan.string
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ private const val MAX_REFRESHES = 2
 /** How a service expects to be authenticated, from its `<Policy Auth=...>`. */
 enum class Auth { ANONYMOUS, DEVICE_LINK, APP_LINK }
 
-/** A `loginToken` for the SMAPI credentials header — the shape a linked account will need. */
+/** A `loginToken` for the SMAPI credentials header — the household's stored sign-in, or a linked account's. */
 data class Token(val token: String, val key: String, val household: String? = null)
 
 /** One entry from `ListAvailableServices`, enough to address and authenticate it. */
@@ -151,7 +152,7 @@ private fun shelf(v: JsonElement): Shelf? {
 
 private fun shelfItem(i: JsonElement): Item? {
     val item = i.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-    val policies = item.getAsJsonObject("browsePolicies")
+    val policies = item.get("browsePolicies") as? JsonObject
     val playable = policies?.bool("canPlay")
     val enumerable = policies?.bool("canEnumerate")
     val c = item.getAsJsonObject("content")?.getAsJsonObject("container") ?: return null
@@ -173,7 +174,7 @@ private fun shelfItem(i: JsonElement): Item? {
         // and a stream is what plays, resolved through getMediaURI (2026-10-12, T-20).
         itemType = if (type == "station") "stream" else type ?: if (opens) "container" else "program",
         // The page names a row's own name as its "service" and leaves summary empty: say nothing.
-        summary = (c.string("summary") ?: c.getAsJsonObject("artist")?.string("name"))?.takeIf { it.isNotBlank() },
+        summary = (c.string("summary") ?: (c.get("artist") as? JsonObject)?.string("name"))?.takeIf { it.isNotBlank() },
         artUrl = c.string("imageUrl"),
         container = opens,
     )
@@ -251,16 +252,14 @@ data class RatingsMatch(val propname: String, val value: String, val ratings: Li
                 matches.firstOrNull { it.propname == name && it.value == value }
             }
 
-        /**
-         * The [Rating] a caller means by "up" or "down", matched on [Rating.stringId] — the
-         * only signal a service gives for which is which.
-         */
-        fun find(matches: List<RatingsMatch>, propname: String, value: String, up: Boolean): Rating? {
-            val word = if (up) "UP" else "DOWN"
-            return matches.firstOrNull { it.propname == propname && it.value == value }
-                ?.ratings?.firstOrNull { it.stringId.uppercase().contains(word) }
-        }
     }
+
+    /**
+     * The [Rating] a caller means by "up" or "down", matched on [Rating.stringId] — the only
+     * signal a service gives for which is which.
+     */
+    fun rating(up: Boolean): Rating? =
+        ratings.firstOrNull { (if (up) "UP" else "DOWN") in it.stringId.uppercase() }
 }
 
 /** How a track is already rated with its service. */
@@ -304,6 +303,8 @@ class SmapiClient(
     private val client = client.newBuilder()
         .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        // The read timeout is per read: a service trickling its answer held a search section open for good.
+        .callTimeout(2 * TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -325,13 +326,9 @@ class SmapiClient(
             parseDynamicProperties(call(service, token, "getExtendedMetadata", id(id)))
         }
 
-    /** `getExtendedMetadata`'s whole answer for [id], for what it says beyond the item itself. */
-    private suspend fun extendedMetadataBody(service: Service, token: Token?, id: String): String =
-        withContext(Dispatchers.IO) { call(service, token, "getExtendedMetadata", id(id)) }
-
     /** [id]'s related artist, album, radio and favourite state — see [ItemDetails]. */
     suspend fun itemDetails(service: Service, token: Token?, id: String): ItemDetails =
-        parseItemDetails(extendedMetadataBody(service, token, id))
+        withContext(Dispatchers.IO) { parseItemDetails(call(service, token, "getExtendedMetadata", id(id))) }
 
     /**
      * Add [id] to, or take it out of, the account's own favourites in the service — SMAPI's
@@ -403,7 +400,7 @@ class SmapiClient(
     /** `getMediaURI`: turn a playable hit's id into something a player can be handed. */
     suspend fun mediaUri(service: Service, token: Token?, id: String): String = withContext(Dispatchers.IO) {
         val body = call(service, token, "getMediaURI", id(id))
-        Xml.parse(body).firstNamed("getMediaURIResult")?.textContent
+        Xml.parse(body).firstNamed("getMediaURIResult")?.textContent?.trim()?.ifEmpty { null }
             ?: throw SmapiException("${service.name} returned no media URI for $id")
     }
 
@@ -430,7 +427,7 @@ class SmapiClient(
     /**
      * The shelves a service's own browse endpoint lists at its top — what the Sonos app draws as a
      * service's page, rather than SMAPI's `root`. Empty when its manifest declares no `browse`
-     * endpoint, or the endpoint does not answer. [stored] goes as a bearer: with it, Spotify answers
+     * endpoint, or the endpoint refuses; one out of reach throws. [stored] goes as a bearer: with it, Spotify answers
      * its personal page (22 views where SMAPI's root has 5 rows) and Deezer its own (2026-10-11);
      * Amazon Music answers 401 to it and Apple Music 500, and fall back to the root; TuneIn answers
      * this client 200 with it (2026-10-12; its 403 was Cloudflare refusing a Python client).
@@ -480,7 +477,7 @@ class SmapiClient(
         val manifest = runCatching { JsonParser.parseString(manifestBody) }.getOrNull()
             ?.takeIf { it.isJsonObject }?.asJsonObject
             ?: throw java.io.IOException("${service.name}'s manifest is not JSON")
-        val mapUri = manifest.getAsJsonObject("presentationMap")?.string("uri") ?: return null
+        val mapUri = (manifest.get("presentationMap") as? JsonObject)?.string("uri") ?: return null
         return getOrThrow(mapUri, "${service.name}'s presentation map")
     }
 
@@ -734,8 +731,6 @@ fun parseItems(body: String): ItemPage {
 fun parseSearchCategories(body: String): List<Category> {
     val root = Xml.parse(body)
     val within = root.allNamed("PresentationMap").firstOrNull { it.getAttribute("type") == "Search" } ?: root
-    val names = mutableListOf<String>()
-    val sent = mutableListOf<String>()
     val out = mutableListOf<Category>()
     val categories = within.descendants().filter { it.localTag == "Category" || it.localTag == "CustomCategory" }
     for (node in categories) {
@@ -753,10 +748,8 @@ fun parseSearchCategories(body: String): List<Category> {
             // mappedId is optional on a standard category: omitted, the canonical id is sent.
             mapped = node.getAttribute("mappedId").ifEmpty { id }
         }
-        if (sent.any { it.equals(mapped, ignoreCase = true) }) continue
-        val name = if (names.any { it.equals(id, ignoreCase = true) }) mapped else id
-        names += name
-        sent += mapped
+        if (out.any { it.mappedId.equals(mapped, ignoreCase = true) }) continue
+        val name = if (out.any { it.id.equals(id, ignoreCase = true) }) mapped else id
         out += Category(id = name, mappedId = mapped)
     }
     return out
