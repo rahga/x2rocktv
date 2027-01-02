@@ -172,6 +172,8 @@ class FavoritesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { household.removeFavorite(favorite.id) }
                 .onSuccess {
+                    // A [refresh] in flight may have read the list before this, and would put the row back.
+                    loadJob?.cancel()
                     // Dropped in place rather than read again: a reload empties the list, and focus with it.
                     (_uiState.value as? UiState.Success)?.let { s -> _uiState.value = s.copy(items = s.items.filterNot { it.id == favorite.id }) }
                     _notice.post("Removed \"${favorite.name}\" from Sonos Favorites")
@@ -199,6 +201,18 @@ class FavoritesViewModel @Inject constructor(
     private var disarm: Job? = null
 
     fun reload() = load()
+
+    /**
+     * Read the lists again under what is shown, for a return to this screen: it waits behind the
+     * service pages opened from it, and a favourite saved there was missing until Browse was left and
+     * opened again (P-141). Nothing is emptied first, so focus stays on its row; a read that fails
+     * leaves the lists as they were.
+     */
+    fun refresh() {
+        if (_uiState.value !is UiState.Success) return
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { attempt { read() }.onSuccess { _uiState.value = it } }
+    }
 
     fun loadFavorite(favoriteId: String, onDone: () -> Unit) =
         startOne(favoriteId, "play that favourite", onDone) { household.loadFavorite(room.current(), favoriteId) }
@@ -235,37 +249,39 @@ class FavoritesViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             _uiState.value = UiState.Loading
             // Not `runCatching`: a read cancelled by the next must not publish its cancellation as an error.
-            attempt {
-                // Hidden, not greyed: a favourite whose service was removed cannot be played,
-                // and only the Sonos app can delete or re-add it, so a row for it would be one
-                // with nothing behind it. Re-add the service and they return by themselves.
-                // Three reads of the household, none depending on another, so they go out
-                // together: the screen waits for the slowest rather than the sum.
-                val (favs, playlists, history) = coroutineScope {
-                    val favs = async { household.favorites().let { it.copy(items = it.items.filter { f -> f.playable }) } }
-                    // Its own read, and allowed to fail on its own: no playlists must not mean
-                    // no favourites.
-                    val playlists = async { runCatching { household.playlists().playlists }.getOrDefault(emptyList()) }
-                    // Also its own read. With the Sonos app's Personalization off, the household
-                    // refuses it with ERROR_DISALLOWED_BY_POLICY — said, rather than an empty list.
-                    val history = async { runCatching { household.history() } }
-                    Triple(favs.await(), playlists.await(), history.await())
-                }
-                // What is playing comes from the subscription, so only the list is fetched.
-                val group = household.groupState(room.forNavigation().groupId)
-                val activeLabel = favoriteMark(group.playbackState)
-                val activeId = activeLabel?.let { group.container?.name?.let { playingFavorite(favs.items, it)?.id } }
-                // Not de-duplicated by name: two "The Main Mix" in the office history are two
-                // different Radio Paradise streams, with different ids.
-                val recent = history.getOrDefault(emptyList()).filter { it.playable }
-                val recentNote = (history.exceptionOrNull() as? SonosCommandException)
-                    ?.takeIf { it.detail.startsWith("ERROR_DISALLOWED_BY_POLICY") }
-                    ?.let { HISTORY_OFF }
-                UiState.Success(favs.items, activeId, playlists, recent, recentNote, activeLabel)
-            }
+            attempt { read() }
                 .onSuccess { _uiState.value = it }
                 .onFailure { _uiState.value = UiState.Error(it.message ?: "Failed to load favorites") }
         }
+    }
+
+    private suspend fun read(): UiState.Success {
+        // Hidden, not greyed: a favourite whose service was removed cannot be played,
+        // and only the Sonos app can delete or re-add it, so a row for it would be one
+        // with nothing behind it. Re-add the service and they return by themselves.
+        // Three reads of the household, none depending on another, so they go out
+        // together: the screen waits for the slowest rather than the sum.
+        val (favs, playlists, history) = coroutineScope {
+            val favs = async { household.favorites().let { it.copy(items = it.items.filter { f -> f.playable }) } }
+            // Its own read, and allowed to fail on its own: no playlists must not mean
+            // no favourites.
+            val playlists = async { runCatching { household.playlists().playlists }.getOrDefault(emptyList()) }
+            // Also its own read. With the Sonos app's Personalization off, the household
+            // refuses it with ERROR_DISALLOWED_BY_POLICY — said, rather than an empty list.
+            val history = async { runCatching { household.history() } }
+            Triple(favs.await(), playlists.await(), history.await())
+        }
+        // What is playing comes from the subscription, so only the list is fetched.
+        val group = household.groupState(room.forNavigation().groupId)
+        val activeLabel = favoriteMark(group.playbackState)
+        val activeId = activeLabel?.let { group.container?.name?.let { playingFavorite(favs.items, it)?.id } }
+        // Not de-duplicated by name: two "The Main Mix" in the office history are two
+        // different Radio Paradise streams, with different ids.
+        val recent = history.getOrDefault(emptyList()).filter { it.playable }
+        val recentNote = (history.exceptionOrNull() as? SonosCommandException)
+            ?.takeIf { it.detail.startsWith("ERROR_DISALLOWED_BY_POLICY") }
+            ?.let { HISTORY_OFF }
+        return UiState.Success(favs.items, activeId, playlists, recent, recentNote, activeLabel)
     }
 }
 

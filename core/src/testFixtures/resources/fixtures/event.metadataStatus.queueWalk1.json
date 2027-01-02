@@ -1,0 +1,109 @@
+{
+  "_objectType": "metadataStatus",
+  "container": {
+    "_objectType": "container",
+    "id": {
+      "_objectType": "universalMusicObjectId",
+      "accountId": "sn_27",
+      "objectId": "album/2178485",
+      "serviceId": "174"
+    },
+    "images": [],
+    "name": "album/2178485",
+    "service": {
+      "_objectType": "service",
+      "id": "174",
+      "images": [],
+      "name": "TIDAL"
+    },
+    "type": "album"
+  },
+  "currentItem": {
+    "_objectType": "queueItem",
+    "policies": {
+      "_objectType": "playbackPolicy"
+    },
+    "track": {
+      "_objectType": "track",
+      "album": {
+        "_objectType": "album",
+        "name": "Kind Of Blue (Legacy Edition)"
+      },
+      "artist": {
+        "_objectType": "artist",
+        "name": "Miles Davis, John Coltrane, Cannonball Adderley, Bill Evans"
+      },
+      "durationMillis": 572000,
+      "id": {
+        "_objectType": "universalMusicObjectId",
+        "accountId": "sn_27",
+        "objectId": "track/2178491",
+        "serviceId": "174"
+      },
+      "imageUrl": "http://192.0.2.94:1400/getaa?s=1&u=x-sonos-http%3atrack%252f2178491.mp4%3fsid%3d174%26flags%3d24616%26sn%3d27",
+      "images": [
+        {
+          "_objectType": "image",
+          "url": "http://192.0.2.94:1400/getaa?s=1&u=x-sonos-http%3atrack%252f2178491.mp4%3fsid%3d174%26flags%3d24616%26sn%3d27"
+        }
+      ],
+      "name": "Flamenco Sketches (feat. John Coltrane, Cannonball Adderley & Bill Evans) (Alternate Take)",
+      "quality": {
+        "_objectType": "trackQuality",
+        "bitDepth": 24,
+        "immersive": false,
+        "lossless": true,
+        "sampleRate": 48000
+      },
+      "service": {
+        "_objectType": "service",
+        "id": "174",
+        "images": [],
+        "name": "TIDAL"
+      },
+      "type": "track"
+    }
+  },
+  "nextItem": {
+    "_objectType": "queueItem",
+    "policies": {
+      "_objectType": "playbackPolicy"
+    },
+    "track": {
+      "_objectType": "track",
+      "album": {
+        "_objectType": "album",
+        "name": "Kind Of Blue (Legacy Edition)"
+      },
+      "artist": {
+        "_objectType": "artist",
+        "name": "Miles Davis"
+      },
+      "durationMillis": 52000,
+      "id": {
+        "_objectType": "universalMusicObjectId",
+        "accountId": "sn_27",
+        "objectId": "track/2178492",
+        "serviceId": "174"
+      },
+      "imageUrl": "http://192.0.2.94:1400/getaa?s=1&u=x-sonos-http%3atrack%252f2178492.mp4%3fsid%3d174%26flags%3d24616%26sn%3d27",
+      "images": [
+        {
+          "_objectType": "image",
+          "url": "http://192.0.2.94:1400/getaa?s=1&u=x-sonos-http%3atrack%252f2178492.mp4%3fsid%3d174%26flags%3d24616%26sn%3d27"
+        }
+      ],
+      "name": "Freddie Freeloader (Studio Sequence 1)",
+      "quality": {
+        "_objectType": "trackQuality"
+      },
+      "service": {
+        "_objectType": "service",
+        "id": "174",
+        "images": [],
+        "name": "TIDAL"
+      },
+      "type": "track"
+    }
+  }
+}

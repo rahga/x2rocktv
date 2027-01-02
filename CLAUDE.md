@@ -901,6 +901,10 @@ the Sonos app" and `lan-transport.md`'s "A service item". What it settled:
   it played once and the room stopped. The row is its place in the *service's* list, repeats counted,
   since the screen drops them; where the player refuses the container, or did not add that many rows,
   the track plays alone. A track from Search, and a book's chapter, still play alone.
+- **A service that plays nothing is named** (owner, 2027-01-01): a press fails with "TIDAL lost the connection,
+  or its account has lapsed", which is all the player says of a cancelled subscription, and the pane keeps
+  saying it. The player walks a dead queue by itself, so a change of *track* does not clear a queue's error.
+- **Browse reads its lists again when it is returned to** (P-141), under what is shown: emptying them drops focus.
 - **The content colour is provided once, at the root** (`X2RockTheme`). tv-material derives a
   transparent container's content colour from `LocalContentColor`, whose default is black, and the
   home screen has no Surface at its root: the pane, the room panel's title and every room name drew

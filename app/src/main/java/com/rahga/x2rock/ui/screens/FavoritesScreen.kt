@@ -40,6 +40,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.rahga.x2rock.model.HistoryItem
 import com.rahga.x2rock.store.Preset
 import com.rahga.x2rock.ui.components.DotScanner
@@ -94,6 +95,11 @@ fun FavoritesScreen(
     val notice by viewModel.notice.collectAsState()
     val browsable by viewModel.browsable.collectAsState()
     BackHandler { onBack() }
+    // Back from a page opened here: what was saved there belongs in the list now (P-141).
+    LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
+        onPauseOrDispose { }
+    }
 
     // Focus starts on the first row of the first section there is, so a press of the remote does
     // something at once; with no row — loading, a failed load, nothing saved — on Back.

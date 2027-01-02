@@ -212,6 +212,13 @@ the service the track errors named, so the room says "Couldn't play from Saavn" 
 Nothing in any of them says the subscription lapsed; Saavn's own SMAPI answered every call with HTTP 200
 and an empty body, and the speaker's `/getaa` art for its tracks with 404.
 
+**A cancelled TIDAL subscription reads the same** (Bedroom's Beam, 2027-01-01): `ERROR_PLAYBACK_FAILED` /
+`ERROR_LOST_CONNECTION` per track, 1–3s apart, BUFFERING all the while, IDLE after four or five of an
+album's 21, and no closing error that names nothing. **Each step of the walk also pushes the next
+track's metadata** (`event.metadataStatus.queueWalk1.json`, `…2`), so an error with a `queueVersion`
+stands through a change of track and is answered only by another container or by playing. A press ends
+on the error once the room is IDLE, or at the wait's end if it is still BUFFERING through failures.
+
 **The sleep timer is pushed, by `sleepTimer:1`** — a namespace in no published reference, found
 in x2rock's prefix walk and first probed here (office One SL, 2026-10-05). Group-scoped: player
 and household scope answer `ERROR_MISSING_PARAMETERS (Missing groupId)`. `subscribe` answers

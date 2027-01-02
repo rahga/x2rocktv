@@ -349,12 +349,45 @@ class SonosHouseholdTest {
 
         error("event.playbackError.queueEnd.json")
         withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError?.trackName == null } }
-        assertEquals("Couldn't play from Saavn: lost the connection", household.groupState(groupId).lastError?.describe())
+        assertEquals("Couldn't play from Saavn: it lost the connection, or its account has lapsed", household.groupState(groupId).lastError?.describe())
 
         // A failure with no queue version is not that queue giving up: a dead URL says so as before.
         error("event.playbackError.json")
         withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError?.serviceName == null } }
         assertEquals("Couldn't play this: found nothing it could play", household.groupState(groupId).lastError?.describe())
+    }
+
+    /**
+     * A cancelled TIDAL album, captured off Bedroom's Beam, 2027-01-01. The player walks the queue by
+     * itself, so every error is followed by the next track's metadata; that cleared each one, and the
+     * room ended on "Stopped" with nothing said. A second track failing makes it the service's.
+     */
+    @Test fun `a queue walked to its end keeps saying the service failed`() = runBlocking<Unit> {
+        connected()
+        val groupId = fake.groupId(household)
+        fun send(namespace: String, type: String, name: String) = fake.push(namespace, type, FakePlayer.fixtureText(name), groupId)
+        suspend fun track(name: String) = withTimeout(5_000) { household.groupStates.first { it[groupId]?.track?.name == name } }
+
+        // The album is already the room's source when its first track fails.
+        send("playbackMetadata:1", "metadataStatus", "event.metadataStatus.queueWalk1.json")
+        track("Flamenco Sketches (feat. John Coltrane, Cannonball Adderley & Bill Evans) (Alternate Take)")
+        send("playback:1", "playbackError", "event.playbackError.queueWalk1.json")
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError?.trackName != null } }
+
+        send("playbackMetadata:1", "metadataStatus", "event.metadataStatus.queueWalk2.json")
+        track("Freddie Freeloader (Studio Sequence 1)")
+        assertNotNull("the player moving on is not an answer", household.groupState(groupId).lastError)
+
+        send("playback:1", "playbackError", "event.playbackError.queueWalk2.json")
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.playErrors == 2 } }
+        assertEquals(
+            "Couldn't play from TIDAL: it lost the connection, or its account has lapsed",
+            household.groupState(groupId).lastError?.describe(),
+        )
+
+        // Another source loaded does answer it.
+        fake.pushFixture("metadataStatus", groupId)
+        withTimeout(5_000) { household.groupStates.first { it[groupId]?.lastError == null } }
     }
 
     @Test fun `a playback event without playModes leaves the play mode alone`() = runBlocking {

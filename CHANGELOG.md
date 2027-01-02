@@ -9,6 +9,9 @@ rise by one with every build that leaves the developer's machine.
 
 - Choosing a track inside an album or playlist plays on from it through the rest, instead of playing
   that one track and stopping.
+- When a service plays nothing, such as one whose subscription has ended, the app says so and names it.
+  It used to go back to a player reading "Stopped".
+- A favorite added from a service's page is in Browse when you go back to it.
 
 ## 0.1.4 — the player says more, and a long round of repairs
 

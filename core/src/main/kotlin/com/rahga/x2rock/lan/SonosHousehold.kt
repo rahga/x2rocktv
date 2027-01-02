@@ -113,6 +113,8 @@ data class GroupState(
      * shows an idle room and nothing about the music having stopped.
      */
     val lastError: PlaybackError? = null,
+    /** How many playback errors this group has sent. A waiter compares it, as with [playStarts]. */
+    val playErrors: Int = 0,
     /**
      * `playbackStatus`'s `queueVersion` — sent by this firmware ("8" at home, "QV:00019" on
      * the office One SL), though x2rock found none on its own. It moved on every queue edit,
@@ -1676,7 +1678,8 @@ class SonosHousehold(
      *
      * [place] counts what the **service** lists, so a caller that hides repeats must count them. What
      * a queue cannot take, a container the player refuses, a row that is not among those it added,
-     * and a queue that would not start all play the item alone instead.
+     * and a queue that would not start all play the item alone instead. Not where the player says the
+     * service failed: alone it fails the same way, twelve seconds later. That throws, naming the service.
      */
     suspend fun playFromContainer(groupId: String, linked: LinkedService, container: Item, item: Item, place: Int): StreamStart {
         val queueable = !item.container && container.container && !ServiceContent.isResumable(container) &&
@@ -1691,10 +1694,18 @@ class SonosHousehold(
             null
         }
         if (slot == null) return playServiceItem(groupId, linked, item)
+        // Counted from here: what this queue replaced may have been failing until it went.
+        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
         skipToQueueItem(groupId, slot)
         val started = awaitPlayStart(groupId, startsBefore, minOf(settleMillis, STREAM_START_MILLIS))
-        return if (started == StreamStart.SILENT) playServiceItem(groupId, linked, item) else started
+        if (started != StreamStart.SILENT) return started
+        serviceFailureSince(groupId, errorsBefore)?.let { throw IOException(it) }
+        return playServiceItem(groupId, linked, item)
     }
+
+    /** What the player said of the service, if it has failed to play something since [errorsBefore]. */
+    private fun serviceFailureSince(groupId: String, errorsBefore: Int): String? =
+        _groupStates.value[groupId]?.takeIf { it.playErrors > errorsBefore }?.lastError?.serviceFailure()
 
     /**
      * Where [book] resumes — the chapter its service has the listener in, and how far into it — or
@@ -1778,6 +1789,7 @@ class SonosHousehold(
         // and by what plays: even an acknowledged load can briefly resume the old content
         // before the load takes over (x2rock's hardware capture, 2026-10-08).
         val before = _groupStates.value[groupId]?.let { it.track?.id to it.container?.name }
+        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
         try {
             groupCommand(
                 groupId, "playback:1", "loadContent",
@@ -1826,7 +1838,7 @@ class SonosHousehold(
             }
             true
         }
-        if (started == null) throw IOException("${item.name} loaded but did not start playing")
+        if (started == null) throw IOException(serviceFailureSince(groupId, errorsBefore) ?: "${item.name} loaded but did not start playing")
     }
 
     /**
@@ -2437,16 +2449,24 @@ class SonosHousehold(
      * first: a room is briefly IDLE between taking a URL and buffering it, so an early look would
      * condemn every stream. The Control API has no STOPPED, which is UPnP's word: a stream that
      * will not play is IDLE.
+     *
+     * An error since the press settles it: with the room IDLE the player has given up, and one still
+     * BUFFERING when the time runs out is walking a queue it cannot play, not starting slowly. A
+     * track that fails alone is skipped by the player, and the next one's start counts.
      */
     private suspend fun awaitPlayStart(groupId: String, startsBefore: Int, millis: Long): StreamStart {
-        val playing = withTimeoutOrNull(millis) {
-            _groupStates.first { all ->
-                all[groupId]?.let { it.playStarts > startsBefore && it.playbackState.isPlaying() } == true
-            }
+        val errorsBefore = _groupStates.value[groupId]?.playErrors ?: 0
+        fun GroupState.started() = playStarts > startsBefore && playbackState.isPlaying()
+        fun GroupState.failed() = playErrors > errorsBefore
+        val left = withTimeoutOrNull(millis) {
+            _groupStates.map { it[groupId] }
+                .first { it != null && (it.started() || (it.failed() && it.playbackState == PlaybackStates.IDLE)) }
+        } ?: _groupStates.value[groupId]
+        return when {
+            left?.started() == true -> StreamStart.PLAYING
+            left?.playbackState == PlaybackStates.IDLE || left?.failed() == true -> StreamStart.SILENT
+            else -> StreamStart.STARTING
         }
-        if (playing != null) return StreamStart.PLAYING
-        return if (_groupStates.value[groupId]?.playbackState == PlaybackStates.IDLE) StreamStart.SILENT
-            else StreamStart.STARTING
     }
 
     /**
@@ -2845,7 +2865,7 @@ class SonosHousehold(
                 // (the header's type agrees), and it is what x2rock reads too.
                 if (body.string("_objectType") == "playbackError") {
                     val error = gson.fromJson(body, PlaybackError::class.java) ?: return
-                    update(groupId) { it.copy(lastError = error.givingUpOn(it.lastError)) }
+                    update(groupId) { it.copy(lastError = error.givingUpOn(it.lastError), playErrors = it.playErrors + 1) }
                     return
                 }
                 // Keep the groups list in step. It carries its own playbackState, which only
@@ -2958,10 +2978,14 @@ class SonosHousehold(
                     // Something else loaded answers a failure as surely as playing does: a room
                     // put back on its own queue after a dead stream, idle, otherwise kept saying
                     // "Couldn't play this" over a track it could play (seen on the Shield).
-                    val sourceChanged = track?.name != it.track?.name || container?.name != it.container?.name ||
-                        track?.id != it.track?.id
+                    // A queue's failure is the exception to the track: the player walks the queue by
+                    // itself, and each step cleared the error before it, so a cancelled TIDAL album
+                    // ended on "Stopped" and nothing else (Bedroom, 2027-01-01).
+                    val containerChanged = container?.name != it.container?.name || container?.type != it.container?.type
+                    val trackChanged = track?.name != it.track?.name || track?.id != it.track?.id
+                    val answered = containerChanged || (trackChanged && it.lastError?.queueVersion == null)
                     it.copy(
-                        lastError = it.lastError.takeUnless { sourceChanged },
+                        lastError = it.lastError.takeUnless { answered },
                         track = track,
                         nextTrack = meta.nextItem?.track,
                         container = container,

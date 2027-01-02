@@ -283,11 +283,12 @@ data class PlaybackError(
         val why = when (code) {
             "ERROR_CANT_REACH_SERVER" -> "couldn't reach its server"
             "ERROR_NO_PLAYABLE_CONTENT", "ERROR_PLAYBACK_NO_PLAYABLE_CONTENT" -> "found nothing it could play"
-            "ERROR_LOST_CONNECTION" -> "lost the connection"
+            LOST_CONNECTION -> "lost the connection"
             null -> "failed"
             else -> code.removePrefix("ERROR_").lowercase().replace('_', ' ')
         }
         val from = serviceName?.takeUnless { it.isBlank() }?.let { " from $it" } ?: ""
+        if (trackName.isNullOrBlank() && from.isNotEmpty() && code == LOST_CONNECTION) return "Couldn't play$from: it $LOST_OR_LAPSED"
         return when {
             !trackName.isNullOrBlank() -> "Couldn't play $trackName$from: $why"
             from.isNotEmpty() -> "Couldn't play$from: $why"
@@ -295,15 +296,32 @@ data class PlaybackError(
         }
     }
 
+    /** Why a press that named its own item came to nothing, where the error names the service; else null. */
+    fun serviceFailure(): String? = serviceName?.takeUnless { it.isBlank() }?.let { service ->
+        if ((reason ?: errorCode) == LOST_CONNECTION) "$service $LOST_OR_LAPSED" else "$service wouldn't play it"
+    }
+
     /**
-     * What the room says once the player gives up on a queue: the last error names no service and
-     * no track, so it would bury the ones that did. One from the same queue version keeps what the
-     * track errors said and drops only the track, since the whole queue failed, not that track.
+     * What the room says as the player walks a queue it cannot play. Each error names its track, and
+     * a second track failing means it is not about the track; the last may name neither service nor
+     * track, and would bury the ones that did. Either way, one from the same queue version keeps the
+     * service and drops the track.
      */
-    fun givingUpOn(standing: PlaybackError?): PlaybackError =
-        if (standing?.serviceName != null && serviceName == null && trackName.isNullOrBlank() &&
-            queueVersion != null && queueVersion == standing.queueVersion
-        ) standing.copy(trackName = null) else this
+    fun givingUpOn(standing: PlaybackError?): PlaybackError {
+        if (standing?.serviceName == null || queueVersion == null || queueVersion != standing.queueVersion) return this
+        return when {
+            serviceName == null && trackName.isNullOrBlank() -> standing.copy(trackName = null)
+            serviceName == standing.serviceName && trackName != standing.trackName -> copy(trackName = null)
+            else -> this
+        }
+    }
+
+    private companion object {
+        const val LOST_CONNECTION = "ERROR_LOST_CONNECTION"
+
+        /** All a player says of a lapsed Saavn account and a cancelled TIDAL one is that it lost the connection. */
+        const val LOST_OR_LAPSED = "lost the connection, or its account has lapsed"
+    }
 }
 
 /**

@@ -635,6 +635,52 @@ class ServiceSearchTest {
         playsAlone(place = 1)
     }
 
+    private fun pushError(groupId: String, name: String) =
+        fake.push("playback:1", "playbackError", FakePlayer.fixtureText("event.playbackError.$name.json"), groupId)
+
+    /**
+     * A cancelled TIDAL album: the player says each track failed, then goes idle. Playing the track
+     * alone failed the same way a while later; the press says which service it was, at once.
+     */
+    @Test fun `a service that fails is named, and the track is not tried alone`() = runBlocking<Unit> {
+        enqueued = 1 to 10
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { runCatching { household.playFromContainer(groupId, qobuz(), album, track, place = 3) } }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_BUFFERING")
+        kotlinx.coroutines.delay(300)
+        pushError(groupId, "queueWalk1")
+        pushError(groupId, "queueWalk2")
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_IDLE")
+        val failure = withTimeout(5_000) { started.await() }.exceptionOrNull()
+        assertEquals("TIDAL lost the connection, or its account has lapsed", failure?.message)
+        assertEquals(0, fake.commandsNamed("loadContent"))
+    }
+
+    /** Still walking the dead queue when the wait ends: that is failing, not starting slowly. */
+    @Test fun `a queue still failing when the wait ends has not started`() = runBlocking<Unit> {
+        enqueued = 1 to 10
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { runCatching { household.playFromContainer(groupId, qobuz(), album, track, place = 3) } }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_BUFFERING")
+        kotlinx.coroutines.delay(300)
+        pushError(groupId, "queueWalk1")
+        assertEquals("TIDAL lost the connection, or its account has lapsed", withTimeout(15_000) { started.await() }.exceptionOrNull()?.message)
+    }
+
+    /** One track that will not play is skipped by the player; the next one playing is a start. */
+    @Test fun `a dead track the player skips past still counts as started`() = runBlocking<Unit> {
+        enqueued = 1 to 10
+        val groupId = connected()
+        val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place = 3) }
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_BUFFERING")
+        pushError(groupId, "queueWalk1")
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_PLAYING")
+        assertEquals(StreamStart.PLAYING, withTimeout(5_000) { started.await() })
+    }
+
     private suspend fun playsAlone(place: Int) = kotlinx.coroutines.coroutineScope {
         val groupId = connected()
         val started = async(Dispatchers.Default) { household.playFromContainer(groupId, qobuz(), album, track, place) }

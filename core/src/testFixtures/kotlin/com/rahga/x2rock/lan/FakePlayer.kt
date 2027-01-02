@@ -283,6 +283,9 @@ class FakePlayer(
     @Volatile var lastAuthorization: String? = null
 
     /** Refuse every [command] from now on, the way a real player says no: `globalError`. */
+    /** What `getFavorites` answers: the captured list, for a test to take a row out of. */
+    @Volatile var favorites: JsonObject = fixture("getFavorites.reply.json")
+
     fun refuse(command: String, errorCode: String = "ERROR_COMMAND_FAILED") {
         refused[command] = errorCode
     }
@@ -577,7 +580,7 @@ class FakePlayer(
         // Three of the home household's favourites, one stripped to the shell a removed
         // service leaves behind.
         if (namespace == "favorites:1" && command == "getFavorites") {
-            respond(webSocket, cmdId, namespace, "favoritesList", success = true, body = fixture("getFavorites.reply.json"))
+            respond(webSocket, cmdId, namespace, "favoritesList", success = true, body = favorites)
             return
         }
         if (namespace == "history:1" && command == "getHistory") {

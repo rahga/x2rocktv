@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import com.rahga.x2rock.store.PendingRoomDeepLink
@@ -71,6 +72,33 @@ class FavoritesViewModelTest {
             viewModel.uiState.first { it is FavoritesViewModel.UiState.Success } as FavoritesViewModel.UiState.Success
         }
         assertEquals(listOf("Love Songs Radio", "Ryo Fukui in New York"), state.items.map { it.name })
+    }
+
+    /** P-141: one saved on a service's page was missing on the way back, until Browse was opened afresh. */
+    @Test fun `a favourite saved elsewhere is listed on the way back, without emptying the list`() = runBlocking<Unit> {
+        val whole = fake.favorites
+        fake.favorites = whole.deepCopy().apply { getAsJsonArray("items").removeAll { it.asJsonObject.get("name").asString == "Love Songs Radio" } }
+        viewModel.reload()
+        fun names() = (viewModel.uiState.value as? FavoritesViewModel.UiState.Success)?.items?.map { it.name }
+        withTimeout(5_000) { viewModel.uiState.first { names() == listOf("Ryo Fukui in New York") } }
+
+        val seen = java.util.concurrent.CopyOnWriteArrayList<FavoritesViewModel.UiState>()
+        val watching = scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { viewModel.uiState.collect { seen += it } }
+        fake.favorites = whole
+        viewModel.refresh()
+        withTimeout(5_000) { viewModel.uiState.first { names() == listOf("Love Songs Radio", "Ryo Fukui in New York") } }
+        watching.cancel()
+        assertTrue("the list was emptied: $seen", seen.all { it is FavoritesViewModel.UiState.Success })
+    }
+
+    /** A return to the screen that cannot be answered costs the viewer nothing. */
+    @Test fun `a refresh that fails leaves the list`() = runBlocking<Unit> {
+        val before = withTimeout(5_000) { viewModel.uiState.first { it is FavoritesViewModel.UiState.Success } }
+        fake.refuse("getFavorites")
+        viewModel.refresh()
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "getFavorites" }
+        kotlinx.coroutines.delay(300)
+        assertEquals(before, viewModel.uiState.value)
     }
 
     @Test fun `playlists are listed after the favourites`() = runBlocking<Unit> {
