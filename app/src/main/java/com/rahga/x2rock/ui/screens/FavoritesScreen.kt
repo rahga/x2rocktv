@@ -127,10 +127,11 @@ fun FavoritesScreen(
         }
         (if (firstSection != null) rowFocus else backFocus).requestFocusRetrying()
     }
-    // A deleted preset or removed favourite takes focus with it; the row after it gets it, as in any
-    // list a row leaves. Without this the platform chose, and chose Back.
+    // A row that leaves takes focus with it — deleted, or gone from the lists as they are read again
+    // on a return (P-141); the row after it gets it, as in any list a row leaves. Without this the
+    // platform chose, and chose Back.
     val rowKeys = (state as? FavoritesViewModel.UiState.Success)
-        ?.let { success -> browseKeys(presets, success).filter { it.startsWith("preset:") || it.startsWith("fav:") } }
+        ?.let { success -> browseKeys(presets, success).filterNot { it.startsWith("section:") || it == "recent:note" } }
         .orEmpty()
     var shownRows by remember { mutableStateOf(rowKeys) }
     LaunchedEffect(rowKeys) {

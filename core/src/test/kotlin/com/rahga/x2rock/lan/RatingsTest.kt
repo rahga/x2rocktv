@@ -146,7 +146,6 @@ class RatingsTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
         // The household stores a token for the device-link service, read off a player — seeded here
         // so the real decrypt runs, as a TV would capture it. 1517 * 256 = 388352 is its UDN type.
         val envelope = com.rahga.x2rock.smapi.TestEnvelope.seal(
@@ -159,7 +158,6 @@ class RatingsTest {
         household = fakeHousehold(
             fake,
             scope,
-            addressBook = book,
             upnpPort = upnp.port,
             accountCapture = { envelope },
         )

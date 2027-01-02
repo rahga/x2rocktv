@@ -27,9 +27,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.rahga.x2rock.ui.theme.rememberAutoFocusRequester
 import com.rahga.x2rock.viewmodel.PlayerUiState
-import com.rahga.x2rock.viewmodel.PlayerViewModel
 import kotlinx.coroutines.delay
 
 // The sleep timer's lengths and labels, and the countdown Configure's button shows. Split from
@@ -48,7 +46,7 @@ internal fun sleepChoiceLabel(minutes: Int): String = when {
 /**
  * The pane's Configure place, where Sleep timer was (2026-10-17): it opens the room's Configure
  * panel — Source, Sleep timer, Sound, Room settings. While a sleep timer runs it says when it ends,
- * as the Sleep button did, since nothing else on the pane would: "Configure · 8:58 PM".
+ * as the Sleep button did, since nothing else on the pane would: "Configure · sleep at 8:58 PM".
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -73,9 +71,10 @@ internal fun ConfigureButton(state: PlayerUiState, onClick: () -> Unit, focusReq
  */
 @Composable
 internal fun rememberSleepEnd(endsAt: Long?): String? {
-    val left = rememberSleepCountdown(endsAt) ?: return null
+    if (!rememberSleepRunning(endsAt) || endsAt == null) return null
     val context = LocalContext.current
     return remember(endsAt) {
+        val left = endsAt - SystemClock.elapsedRealtime()
         android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(System.currentTimeMillis() + left))
     }
 }
@@ -107,22 +106,19 @@ private fun ImageVector.Builder.zee(left: Float, top: Float, right: Float, botto
 }
 
 /**
- * What is left on the sleep timer, ticking once a second here: the view model holds the moment
- * it ends and no clock. Null for no timer, or one that has run out — the speaker stops the room
- * then, and the view model re-reads on that event. On the monotonic clock the view model used,
- * so an NTP step after boot cannot make a running timer read as expired.
+ * Whether the sleep timer ending at [endsAt] is still running: the view model holds the moment it
+ * ends and no clock. False for no timer, or one that has run out — the speaker stops the room then,
+ * and the view model re-reads on that event. On the monotonic clock the view model used, so an NTP
+ * step after boot cannot make a running timer read as expired.
  */
 @Composable
-private fun rememberSleepCountdown(endsAt: Long?): Long? {
-    var left by remember(endsAt) { mutableStateOf(endsAt?.let { it - SystemClock.elapsedRealtime() }?.takeIf { it > 0 }) }
+private fun rememberSleepRunning(endsAt: Long?): Boolean {
+    fun left() = (endsAt ?: 0L) - SystemClock.elapsedRealtime()
+    var running by remember(endsAt) { mutableStateOf(left() > 0) }
     LaunchedEffect(endsAt) {
-        if (endsAt == null) return@LaunchedEffect
-        while (true) {
-            val remaining = endsAt - SystemClock.elapsedRealtime()
-            left = remaining.takeIf { it > 0 }
-            if (remaining <= 0) break
-            delay(1_000L)
-        }
+        // Looked at again each second rather than slept to its end: `delay` stops while the device does.
+        while (left() > 0) delay(1_000L)
+        running = false
     }
-    return left
+    return running
 }

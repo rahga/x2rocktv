@@ -1,5 +1,6 @@
 package com.rahga.x2rock.ui.screens
 
+import com.rahga.x2rock.ui.theme.appSurfaceColors
 import com.rahga.x2rock.ui.components.SearchField
 import com.rahga.x2rock.ui.components.dpadMenuKey
 import androidx.compose.runtime.getValue
@@ -200,6 +201,7 @@ internal fun VolumePill(
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         // Focus shows in its colour; tv-material3's grow on focus pushed it past its own row.
         scale = AppSurfaceScale,
+        colors = appSurfaceColors(),
         modifier = modifier
             .ignoreUnpressedRelease()
             .then(if (setExactly != null) Modifier.dpadMenuKey(setExactly) else Modifier)

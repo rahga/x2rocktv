@@ -3,7 +3,6 @@ package com.rahga.x2rock.ui.screens
 import com.rahga.x2rock.ui.theme.requestFocusRetrying
 import androidx.compose.runtime.getValue
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,9 +82,9 @@ fun AppleMusicScreen(
                     Spacer(Modifier.width(16.dp))
                     AppButton(onClick = viewModel::search) { Text("Search") }
                     Spacer(Modifier.width(16.dp))
-                    KindButton("Songs", kind == AppleMusicItem.Kind.SONG) { viewModel.setKind(AppleMusicItem.Kind.SONG) }
+                    ChoiceButton("Songs", kind == AppleMusicItem.Kind.SONG) { viewModel.setKind(AppleMusicItem.Kind.SONG) }
                     Spacer(Modifier.width(8.dp))
-                    KindButton("Albums", kind == AppleMusicItem.Kind.ALBUM) { viewModel.setKind(AppleMusicItem.Kind.ALBUM) }
+                    ChoiceButton("Albums", kind == AppleMusicItem.Kind.ALBUM) { viewModel.setKind(AppleMusicItem.Kind.ALBUM) }
                 }
                 Spacer(Modifier.height(24.dp))
                 when (val r = results) {
@@ -128,16 +126,6 @@ fun AppleMusicScreen(
             (notice ?: sharedNotice)?.let { NoticeBanner(it, Modifier.align(Alignment.BottomCenter)) }
         }
     }
-}
-
-/** Songs or Albums, the chosen one outlined, as the radio screen marks its category. */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun KindButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    AppButton(
-        onClick = onClick,
-        modifier = if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(50)) else Modifier,
-    ) { Text(label) }
 }
 
 @Composable

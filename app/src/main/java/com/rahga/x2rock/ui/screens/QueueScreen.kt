@@ -248,7 +248,11 @@ private fun QueueList(
                 subtitle = listOfNotNull(track?.artist?.name, track?.album?.name).joinToString(" · ").ifEmpty { null },
                 artUrl = track?.imageUrl,
                 sections = listOf(MenuSection(null, listOfNotNull(
-                    MenuAction("Remove from Queue") { onRemoveItem(menuEntry.trackNumber, menuOpenedAt); returnTo = menuEntry.trackNumber },
+                    // The next track moves up into the slot; the last one leaves it empty, and focus with it.
+                    MenuAction("Remove from Queue") {
+                        onRemoveItem(menuEntry.trackNumber, menuOpenedAt)
+                        returnTo = menuEntry.trackNumber.takeIf { neighbours.second != null } ?: neighbours.first ?: menuEntry.trackNumber
+                    },
                     // Offered only where there is somewhere to move to, rather than disabled.
                     neighbours.first?.let { up -> MenuAction("Move up") { onMoveUp(menuEntry.trackNumber, menuOpenedAt); returnTo = up } },
                     neighbours.second?.let { down -> MenuAction("Move down") { onMoveDown(menuEntry.trackNumber, menuOpenedAt); returnTo = down } },

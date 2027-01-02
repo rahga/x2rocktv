@@ -73,8 +73,7 @@ class QueueSourceTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = upnp.port)
+        household = fakeHousehold(fake, scope, upnpPort = upnp.port)
         runBlocking {
             household.connectTo(fake)
         }

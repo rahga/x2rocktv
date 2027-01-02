@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.rahga.x2rock.lan.EMPTY_SOAP
 import com.rahga.x2rock.lan.FakePlayer
+import com.rahga.x2rock.lan.unknownAction
+import com.rahga.x2rock.lan.soapAction
 import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.connectTo
@@ -69,11 +71,12 @@ class AlarmPaneTest {
         upnp = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val action = request.getHeader("SOAPACTION").orEmpty().substringAfter('#').trim('"')
-                    // Kitchen's reply while an alarm rang (captured 2026-10-02); anything else answers empty.
-                    return MockResponse().setBody(
-                        if (action == "GetRunningAlarmProperties") FakePlayer.fixtureText("GetRunningAlarmProperties.ringing.xml") else EMPTY_SOAP
-                    )
+                    // Kitchen's reply while an alarm rang (captured 2026-10-02).
+                    return when (soapAction(request)) {
+                        "GetRunningAlarmProperties" -> MockResponse().setBody(FakePlayer.fixtureText("GetRunningAlarmProperties.ringing.xml"))
+                        "SnoozeAlarm" -> MockResponse().setBody(EMPTY_SOAP)
+                        else -> unknownAction()
+                    }
                 }
             }
             start(InetAddress.getByName("127.0.0.1"), 0)

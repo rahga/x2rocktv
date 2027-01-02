@@ -3,7 +3,6 @@ package com.rahga.x2rock.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import com.rahga.x2rock.lan.FakePlayer
 import com.rahga.x2rock.lan.connectTo
-import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.fakeHousehold
 import kotlinx.coroutines.CoroutineScope
@@ -32,8 +31,7 @@ class NowPlayingViewModelTest {
     @Before fun setUp() = runBlocking {
         fake = FakePlayer().also { it.start() }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book)
+        household = fakeHousehold(fake, scope)
         household.connectTo(fake, 10_000)
         groupId = fake.groupId(household)
         viewModel = NowPlayingViewModel(household, SavedStateHandle(mapOf("groupId" to groupId)))

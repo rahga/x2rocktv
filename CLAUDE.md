@@ -445,7 +445,7 @@ over Bluetooth, and send a report while the Move plays from Bluetooth.
 **Since T-21 (2026-10-12) it is a beta feature**, shown only with **Settings → Beta features** on,
 and says "Beta" where it appears. A portable's battery line was too, until a tester's pair of Move 1s
 (issue #2, 2026-11-03, on an onn stick and a Fire TV) showed its level, and a drop of a few percent
-off the base; it has been every room's since. Its raw reply is still not captured (P-16). Save favorite and the item
+off the base; it has been every room's since. Its raw reply is a fixture (`status.batterystatus.move1.xml`). Save favorite and the item
 menu's Sonos Favorites actions left Beta on 2026-10-17, after saves, adds and removes on the Shield. With the switch on, every
 room is also offered **another room's** line-in ("Line-In on Den"), as Sonos's own steps imply but
 never state. Anything else that has never run on a device goes behind the same switch. **Send a
@@ -904,6 +904,9 @@ the Sonos app" and `lan-transport.md`'s "A service item". What it settled:
 - **A service that plays nothing is named** (owner, 2027-01-01): a press fails with "TIDAL lost the connection,
   or its account has lapsed", which is all the player says of a cancelled subscription, and the pane keeps
   saying it. The player walks a dead queue by itself, so a change of *track* does not clear a queue's error.
+- **What a screen starts or saves outlasts it** (`SharedNotice.outlasting`, through `StartGuard`): Back while a
+  track said "Starting…" left its queue cleared and nothing playing. Not `viewModelScope` for a write of
+  more than one step.
 - **A buffering room is one Pause acts on** (P-142, `isPlayingOrBuffering`): the player takes `pause` and
   `togglePlayPause` then, and stops. `isPlaying` is for what needs the sound itself: a moving position, a
   start that counts.

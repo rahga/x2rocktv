@@ -46,8 +46,7 @@ class PlayerViewModelTest {
     @Before fun setUp() {
         fake = FakePlayer().also { it.start() }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book)
+        household = fakeHousehold(fake, scope)
         publisher = RecordingNowPlaying()
         viewModel = PlayerViewModel(household, publisher, testClock)
 

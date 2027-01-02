@@ -30,8 +30,7 @@ class StreamTest {
     @Before fun setUp() {
         fake = FakePlayer().also { it.start() }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book)
+        household = fakeHousehold(fake, scope)
         runBlocking {
             household.connectTo(fake, 10_000)
         }

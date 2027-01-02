@@ -49,6 +49,7 @@ class ChannelSyncReceiver : BroadcastReceiver() {
 
                     val tiles = state.groups.associate { it.id to household.groupState(it.id).let { s -> RoomTile(s.track?.name, s.artUrl) } }
                     // As the app publishes them: in this device's room order, without playback state.
+                    channelSync.forget()
                     channelSync.sync(sortGroups(state.groups, roomPrefs.roomRanks.value).map { it.copy(playbackState = null) }, tiles)
                 }
             } catch (_: TimeoutCancellationException) {

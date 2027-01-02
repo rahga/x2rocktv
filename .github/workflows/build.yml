@@ -34,8 +34,9 @@ jobs:
       - name: Test
         run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest
 
+      # The emulator tests compiled too, though nothing here runs them: a change that broke them stayed green.
       - name: Assemble
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: ./gradlew --no-daemon :app:assembleDebug :app:compileDebugAndroidTestKotlin
 
       # The public release configuration, as a tester's APK and Play's bundle are made: R8 shrinking
       # on, no private inputs. No release key here, so it signs with the debug key, and no speaker

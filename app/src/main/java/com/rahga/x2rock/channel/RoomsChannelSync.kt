@@ -48,6 +48,16 @@ class RoomsChannelSync @Inject constructor(
     private var lastGroups: List<Group> = emptyList()
     private var lastTiles: Map<String, RoomTile> = emptyMap()
 
+    /**
+     * The launcher has asked for the channel afresh, so what was written may be gone with its data:
+     * remembered, an unchanged household was never written again until the app restarted.
+     */
+    fun forget() = synchronized(this) {
+        channelId = NO_ID
+        lastGroups = emptyList()
+        lastTiles = emptyMap()
+    }
+
     override fun sync(groups: List<Group>, tiles: Map<String, RoomTile>) {
         if (!hasTvProvider) return
         synchronized(this) {

@@ -1,5 +1,7 @@
 package com.rahga.x2rock
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
@@ -298,5 +300,88 @@ class FocusChoreographyTest {
         fake.pushPlaybackStatus(bedroom.id, actions = mapOf("canSkip" to false))
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Next")).fetchSemanticsNodes().isEmpty() }
         waitForFocusOn("Play/Pause", playPause)
+    }
+
+    /** Bedroom's group holding [members] too, under a new id, as [FakePlayer.groupedTopology] makes one of two. */
+    private fun bedroomWith(vararg members: String): JsonObject {
+        val topology = FakePlayer.reachableTopology()
+        val groups = topology.getAsJsonArray("groups").map { it.asJsonObject }
+        val host = groups.first { it.get("name").asString == "Bedroom" }
+        members.forEach { name ->
+            groups.first { it.get("name").asString == name }.getAsJsonArray("playerIds").forEach { host.getAsJsonArray("playerIds").add(it) }
+        }
+        host.addProperty("id", host.get("id").asString.substringBeforeLast(":") + ":" + (System.nanoTime() % 1_000_000_000))
+        topology.add("groups", JsonArray().apply { groups.filter { it.get("name").asString !in members }.forEach { add(it) } })
+        return topology
+    }
+
+    /**
+     * In the room panel, with a room above the focused one leaving the group: focus stays on its room.
+     * It stayed on the place in the list, which the next room had moved up into, and Select took that
+     * one out instead.
+     */
+    @Test fun aRoomLeavingTheGroupAboveKeepsFocusOnItsRoom() {
+        showHome()
+        awaitRoomList()
+        fake.pushTopology(bedroomWith("Dining Room", "Kitchen", "Living Room"))
+        compose.waitUntil(10_000) { household.state.value.groups.any { it.playerIds.size == 4 } }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Group")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Group")).requestFocus()
+        press(Key.DirectionCenter)
+        val leave = hasContentDescription("Leave")
+        compose.waitUntil(10_000) { compose.onAllNodes(leave, useUnmergedTree = true).fetchSemanticsNodes().size == 3 }
+        val kitchen = isFocusable() and hasText("Kitchen") and leave
+        compose.onNode(kitchen).requestFocus()
+        waitForFocusOn("Kitchen's row", hasText("Kitchen"))
+
+        fake.pushTopology(bedroomWith("Kitchen", "Living Room"))
+        compose.waitUntil(10_000) { compose.onAllNodes(leave, useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+        compose.waitForIdle()
+        waitForFocusOn("Kitchen's row, still", hasText("Kitchen"))
+    }
+
+    /** Take out the last room in the group's list: its row leaves under focus, which goes to one beside it. */
+    @Test fun aRoomTakenOutHandsFocusToTheRowBesideIt() {
+        showHome()
+        awaitRoomList()
+        fake.pushTopology(bedroomWith("Dining Room", "Kitchen"))
+        compose.waitUntil(10_000) { household.state.value.groups.any { it.playerIds.size == 3 } }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Group")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Group")).requestFocus()
+        press(Key.DirectionCenter)
+        val leave = hasContentDescription("Leave")
+        compose.waitUntil(10_000) { compose.onAllNodes(leave, useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
+        compose.onNode(isFocusable() and hasText("Dining Room") and leave).requestFocus()
+        press(Key.DirectionCenter)
+        fake.pushTopology(bedroomWith("Kitchen"))
+        compose.waitUntil(10_000) { compose.onAllNodes(leave, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        waitForFocusOn("Kitchen's row", hasText("Kitchen"))
+    }
+
+    private fun hold(key: Key) {
+        compose.onRoot().performKeyInput { keyDown(key) }
+        compose.waitForIdle()
+        compose.onRoot().performKeyInput { advanceEventTime(900); keyUp(key) }
+        compose.waitForIdle()
+    }
+
+    private val moving = hasText("Moving", substring = true)
+
+    @Test fun aHeldLeftOnARoomPicksItUp() {
+        showHome()
+        awaitRoomList()
+        hold(Key.DirectionLeft)
+        compose.waitUntil(5_000) { compose.onAllNodes(moving, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** The same hold begun in the pane only leaves it: it went on to pick up the room it landed on. */
+    @Test fun aLeftHeldOutOfThePaneDoesNotPickUpTheRoom() {
+        showHome()
+        awaitRoomList()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Shuffle, off") or hasContentDescription("Shuffle, on")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Shuffle, off") or hasContentDescription("Shuffle, on")).requestFocus()
+        hold(Key.DirectionLeft)
+        waitForFocusOn("the room list", hasText("Bedroom"))
+        org.junit.Assert.assertTrue("picked the room up", compose.onAllNodes(moving, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 }

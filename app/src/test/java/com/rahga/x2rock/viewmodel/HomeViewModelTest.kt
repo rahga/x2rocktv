@@ -6,7 +6,6 @@ import com.rahga.x2rock.store.RoomPreferencesStore
 import com.rahga.x2rock.store.ThemeStore
 import com.google.gson.JsonObject
 import com.rahga.x2rock.lan.FakePlayer
-import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.TvSoundbar
 import com.rahga.x2rock.lan.fakeHousehold
@@ -55,8 +54,7 @@ class HomeViewModelTest {
     @Before fun setUp() {
         fake = FakePlayer().also { it.start() }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book)
+        household = fakeHousehold(fake, scope)
         prefs = FakePreferences()
         roomPrefs = RoomPreferencesStore(prefs)
         channels = RecordingChannelSync()

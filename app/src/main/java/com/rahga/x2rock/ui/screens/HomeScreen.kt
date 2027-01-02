@@ -441,25 +441,19 @@ fun HomeScreen(
             exit = slideOutHorizontally(targetOffsetX = { it }),
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
+            // Out to a screen of its own; Back from it lands on Settings again.
+            fun leaveSettings(open: () -> Unit) {
+                opener = Opener.SETTINGS
+                showSettings = false
+                open()
+            }
             SettingsPanel(
                 currentTheme = selectedTheme,
                 firstFocus = settingsFocus,
                 trapped = !settingsReleasing,
-                onOpenPreferredServices = {
-                    opener = Opener.SETTINGS
-                    showSettings = false
-                    onOpenPreferredServices()
-                },
-                onOpenAlarms = {
-                    opener = Opener.SETTINGS
-                    showSettings = false
-                    onOpenAlarms()
-                },
-                onOpenAbout = {
-                    opener = Opener.SETTINGS
-                    showSettings = false
-                    onOpenAbout()
-                },
+                onOpenPreferredServices = { leaveSettings(onOpenPreferredServices) },
+                onOpenAlarms = { leaveSettings(onOpenAlarms) },
+                onOpenAbout = { leaveSettings(onOpenAbout) },
                 roomsPlaced = roomRanks.isNotEmpty(),
                 onResetRoomOrder = homeViewModel::resetRoomOrder,
                 betaEnabled = betaEnabled,
@@ -467,18 +461,10 @@ fun HomeScreen(
                 appleStored = appleStored,
                 appleForced = appleForced,
                 onToggleAppleForced = { homeViewModel.setAppleForced(!appleForced) },
-                onOpenReport = {
-                    opener = Opener.SETTINGS
-                    showSettings = false
-                    onOpenReport()
-                },
+                onOpenReport = { leaveSettings(onOpenReport) },
                 accountOffered = accountOffered,
                 accountSignedIn = accountSignedIn,
-                onOpenAccount = {
-                    opener = Opener.SETTINGS
-                    showSettings = false
-                    onOpenAccount()
-                },
+                onOpenAccount = { leaveSettings(onOpenAccount) },
                 onThemeSelected = { homeViewModel.setTheme(it) }
             )
         }
@@ -751,6 +737,8 @@ private fun RoomListItem(
     holdable: Boolean,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Whether the Left being held was pressed on this row; see below.
+    var leftPressedHere by remember { mutableStateOf(false) }
     val activity = roomActivity(group.playbackState, info.hasSource)
     AppCard(
         // Select goes into the room, to its player, as Select does on every TV list; opening the
@@ -790,6 +778,7 @@ private fun RoomListItem(
             .exitOnKey(Key.DirectionRight, detailFocusRequester)
             .onFocusChanged {
                 focused = it.isFocused
+                if (!it.isFocused) leftPressedHere = false
                 if (it.isFocused) onFocused() else if (moving) onMoving(false)
             }
             .then(if (holdable) Modifier.dpadMenuKey { onMoving(!moving) } else Modifier)
@@ -802,8 +791,11 @@ private fun RoomListItem(
                 // Holding Left picks the room up too (2026-10-17, asked for by the owner): the key's
                 // first repeat is the hold. Every later repeat is swallowed, or a held Left would go on
                 // to ask for the party and then confirm it.
+                // Only a hold begun here: one begun in the pane, whose Left brought focus to this row, went
+                // on repeating and picked the room up.
+                if (event.key == Key.DirectionLeft && event.nativeKeyEvent.repeatCount == 0) leftPressedHere = true
                 if (event.key == Key.DirectionLeft && event.nativeKeyEvent.repeatCount > 0) {
-                    if (!moving && holdable && event.nativeKeyEvent.repeatCount == 1) onMoving(true)
+                    if (!moving && holdable && leftPressedHere && event.nativeKeyEvent.repeatCount == 1) onMoving(true)
                     return@onPreviewKeyEvent moving || holdable
                 }
                 if (!moving) return@onPreviewKeyEvent false
@@ -1077,9 +1069,7 @@ private fun SettingsPanel(
                 Spacer(Modifier.height(32.dp))
                 Text("Advanced", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
-                AppButton(onClick = onToggleAppleForced, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (appleForced) "Apple Music   On" else "Apple Music   Off")
-                }
+                ToggleButton("Apple Music", appleForced, onToggleAppleForced)
                 Text(
                     "This system's speakers hold no Apple Music sign-in. Turn this on to search Apple Music anyway; it plays through the system's own Apple Music.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1092,9 +1082,7 @@ private fun SettingsPanel(
             Spacer(Modifier.height(12.dp))
             // What has never run against a real speaker, shown only when asked for (T-21): a plain
             // switch rather than a hidden gesture, so a tester needs no instructions to find it.
-            AppButton(onClick = onToggleBeta, modifier = Modifier.fillMaxWidth()) {
-                Text(if (betaEnabled) "Beta features   On" else "Beta features   Off")
-            }
+            ToggleButton("Beta features", betaEnabled, onToggleBeta)
             Text(
                 "Features not yet tried on real speakers, such as Line-In. Each says Beta where it appears.",
                 style = MaterialTheme.typography.bodyMedium,

@@ -1,6 +1,5 @@
 package com.rahga.x2rock.account
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.rahga.x2rock.lan.awaitReply
 import com.rahga.x2rock.lan.long

@@ -51,8 +51,6 @@ fun ItemMenu(
     sections: List<MenuSection>,
     onDismiss: () -> Unit,
     note: String? = null,
-    /** False while focus is handed back through [handOffFocus], as the room panel's is. */
-    trapped: Boolean = true,
 ) {
     BackHandler { onDismiss() }
     val firstFocus = rememberAutoFocusRequester()
@@ -63,10 +61,9 @@ fun ItemMenu(
         }
         note?.let { add(Note(it)) }
     }
-    val actionRows = rows.indices.filter { rows[it] is MenuAction }
-    val first = actionRows.firstOrNull() ?: -1
+    val first = rows.indexOfFirst { it is MenuAction }
 
-    Overlay(onDismiss, trapped) {
+    Overlay(onDismiss, trapped = true) {
         Column(
             modifier = Modifier
                 .width(520.dp)

@@ -33,8 +33,7 @@ class GatherRoomsTest {
     @Before fun setUp() {
         fake = FakePlayer().also { it.start() }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, settleMillis = 5_000)
+        household = fakeHousehold(fake, scope, settleMillis = 5_000)
         runBlocking { household.connectTo(fake) }
     }
 

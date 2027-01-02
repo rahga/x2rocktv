@@ -89,8 +89,10 @@ fun SearchScreen(
     room: String,
     onBack: () -> Unit,
     onPlayed: () -> Unit,
-    /** Open a service's container in its own browser: the service's key, and the container. */
-    /** The room's current group comes first: see SearchViewModel.route. */
+    /**
+     * Open a service's container in its own browser: the service's key, and the container. The
+     * room's current group comes first: see SearchViewModel.route.
+     */
     onOpen: (room: RoomRoute, serviceKey: String, item: Item) -> Unit,
     /** Open one service's own search for [query]: every category, every page. */
     onSearchService: (room: RoomRoute, serviceKey: String, query: String) -> Unit,
@@ -107,6 +109,7 @@ fun SearchScreen(
     val recent by viewModel.recent.collectAsState()
     val fieldFocus = remember { FocusRequester() }
     val recentFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
     // A forgotten term's row leaves under the focus; the next one takes it — the one above, at the
     // foot — or the field once none is left. It went to the first term, wherever the forgotten one
     // had been (P-87, 2026-10-23). The requester sits on the row now at the forgotten one's place.
@@ -123,6 +126,8 @@ fun SearchScreen(
     val details by viewModel.menu.details.collectAsState()
     // The row a menu was opened from, so focus goes back to it when the menu closes.
     var menuFrom by remember { mutableStateOf<String?>(null) }
+    // And its cell, for what that menu opens: Back lands there as it does on a row pressed.
+    var menuCell by remember { mutableStateOf<String?>(null) }
     val menuReturn = remember { FocusRequester() }
     // The playlist picker follows the menu without a gap: focus goes back once both are shut.
     val picker by viewModel.menu.picker.collectAsState()
@@ -165,7 +170,7 @@ fun SearchScreen(
                         modifier = Modifier.weight(1f).focusRequester(fieldFocus),
                     )
                     Spacer(Modifier.width(16.dp))
-                    AppButton(onClick = search) { Text("Search") }
+                    AppButton(onClick = search, modifier = Modifier.focusRequester(searchFocus)) { Text("Search") }
                 }
                 Spacer(Modifier.height(16.dp))
                 Status(results)
@@ -206,7 +211,8 @@ fun SearchScreen(
                         itemsIndexed(recent, key = { _, term -> "recent:$term" }) { index, term ->
                             MediaRow(
                                 title = term, subtitle = null, artUrl = null,
-                                onClick = { openedFrom = null; viewModel.searchAgain(term) },
+                                // The row leaves with the press; the button a typed search is sent from takes focus.
+                                onClick = { openedFrom = null; searchFocus.requestFocusSafely(); viewModel.searchAgain(term) },
                                 onLongClick = { forgot = true; forgotAt = index; viewModel.forget(term) },
                                 modifier = if (index == forgotAt.coerceAtMost(recent.lastIndex)) Modifier.focusRequester(recentFocus) else Modifier,
                             )
@@ -250,7 +256,7 @@ fun SearchScreen(
                                                 onOpen(viewModel.route, linked.key(), item)
                                             }
                                         },
-                                        onMenu = { menuFrom = hit.key; viewModel.openMenu(hit) },
+                                        onMenu = { menuFrom = hit.key; menuCell = key; viewModel.openMenu(hit) },
                                         modifier = Modifier.width(CELL_WIDTH)
                                             .then(if (hit.key == firstKey) Modifier.focusRequester(resultsFocus) else Modifier)
                                             .then(if (hit.key == menuFrom) Modifier.focusRequester(menuReturn) else Modifier)
@@ -267,10 +273,13 @@ fun SearchScreen(
                                         artUrl = serviceLogo(section.name),
                                         onClick = more,
                                         // Right goes on into it, as its chevron says: past the last
-                                        // column, "more" is the only way there is.
+                                        // column, "more" is the only way there is. A press of its own, not a
+                                        // repeat: Right held along the block opened the search several times over.
                                         modifier = Modifier.width(CELL_WIDTH)
                                             .onKeyEvent { event ->
-                                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) { more(); true } else false
+                                                if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionRight) return@onKeyEvent false
+                                                if (event.nativeKeyEvent.repeatCount == 0) more()
+                                                true
                                             }
                                             .then(if ("more:${section.key}" == openedFrom) Modifier.focusRequester(openedFocus) else Modifier),
                                     ) {
@@ -290,10 +299,11 @@ fun SearchScreen(
                 ServiceItemMenuOverlay(
                     menu = viewModel.menu, target = target, room = room, fromQueue = fromQueue, details = details,
                     here = null,
-                    onOpen = service?.let { { onOpen(viewModel.route, it.linked.key(), it.item) } },
+                    onOpen = service?.let { { openedFrom = menuCell; onOpen(viewModel.route, it.linked.key(), it.item) } },
                     // An album says so, so the page it opens on has Play and Shuffle at its head.
                     onOpenRelated = { id, title, album ->
                         val kind = if (album) "album" else "container"
+                        openedFrom = menuCell
                         service?.let { onOpen(viewModel.route, it.linked.key(), Item(id, title, kind, null, null, container = true)) }
                     },
                     onPlayed = onPlayed,

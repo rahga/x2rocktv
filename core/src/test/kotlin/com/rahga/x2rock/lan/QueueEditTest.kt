@@ -33,8 +33,6 @@ class QueueEditTest {
     private val requests = CopyOnWriteArrayList<Pair<String, Map<String, String>>>()
 
 
-    private fun fields(body: String): Map<String, String> =
-        Regex("<(\\w+)>([^<]*)</\\1>").findAll(body).associate { it.groupValues[1] to it.groupValues[2] }
 
     @Before fun setUp() {
         fake = FakePlayer().also { it.start() }
@@ -42,7 +40,7 @@ class QueueEditTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val action = soapAction(request)
-                    val f = fields(request.body.readUtf8())
+                    val f = soapFields(request.body.readUtf8())
                     requests += action to f
                     return when (action) {
                         // Six a time, as the capture was taken; a page past the end is the second.
@@ -63,8 +61,7 @@ class QueueEditTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = upnp.port)
+        household = fakeHousehold(fake, scope, upnpPort = upnp.port)
         runBlocking {
             household.connectTo(fake)
         }

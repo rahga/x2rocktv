@@ -2,7 +2,6 @@ package com.rahga.x2rock.viewmodel
 
 import com.rahga.x2rock.lan.unknownAction
 import com.rahga.x2rock.lan.FakePlayer
-import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.connectTo
 import com.rahga.x2rock.lan.soapAction
@@ -85,8 +84,7 @@ class AlarmsViewModelTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = upnp.port)
+        household = fakeHousehold(fake, scope, upnpPort = upnp.port)
         household.connectTo(fake, 10_000)
         playerId = household.state.value.groups.first().playerIds.first()
         roomName = household.playerName(playerId)

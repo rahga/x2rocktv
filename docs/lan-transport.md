@@ -219,6 +219,11 @@ track's metadata** (`event.metadataStatus.queueWalk1.json`, `…2`), so an error
 stands through a change of track and is answered only by another container or by playing. A press ends
 on the error once the room is IDLE, or at the wait's end if it is still BUFFERING through failures.
 
+**A room still BUFFERING takes `pause` and `togglePlayPause`, and stops there** (Bedroom's Beam,
+2027-01-01): a Spotify queue goes PAUSED at 0, an iHeartRadio station IDLE. Its
+`availablePlaybackActions` are already the right ones then — `canPause` true for the queue, false for
+the station.
+
 **The sleep timer is pushed, by `sleepTimer:1`** — a namespace in no published reference, found
 in x2rock's prefix walk and first probed here (office One SL, 2026-10-05). Group-scoped: player
 and household scope answer `ERROR_MISSING_PARAMETERS (Missing groupId)`. `subscribe` answers

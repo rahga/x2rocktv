@@ -34,8 +34,6 @@ class PreviousTrackTest {
     @Volatile private var currentUri = "x-rincon-queue:RINCON_X#0"
     @Volatile private var currentTrack = 8
 
-    private fun fields(body: String): Map<String, String> =
-        Regex("<(\\w+)>([^<]*)</\\1>").findAll(body).associate { it.groupValues[1] to it.groupValues[2] }
 
     private fun soap(action: String, body: String) = MockResponse().setBody(
         "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>" +
@@ -49,7 +47,7 @@ class PreviousTrackTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val action = soapAction(request)
-                    val f = fields(request.body.readUtf8())
+                    val f = soapFields(request.body.readUtf8())
                     requests += action to f
                     return when (action) {
                         "GetMediaInfo" -> soap(action, "<CurrentURI>$currentUri</CurrentURI>")
@@ -64,8 +62,7 @@ class PreviousTrackTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = upnp.port)
+        household = fakeHousehold(fake, scope, upnpPort = upnp.port)
         runBlocking { household.connectTo(fake) }
         requests.clear()
     }

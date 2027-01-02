@@ -42,8 +42,7 @@ class HouseholdIdTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = status.port)
+        household = fakeHousehold(fake, scope, upnpPort = status.port)
     }
 
     @After fun tearDown() {

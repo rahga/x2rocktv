@@ -14,6 +14,14 @@ rise by one with every build that leaves the developer's machine.
 - A favorite added from a service's page is in Browse when you go back to it.
 - Pause works while a room is still loading what it is about to play. The button used to show Play until
   the sound began, and the remote's Pause did nothing.
+- Leaving a screen while a track says "Starting…" no longer leaves the room silent with its queue emptied.
+- In the room panel, a room that leaves the group no longer puts another room under the remote.
+- Holding Left to leave the player no longer picks up the room it lands on, and holding Right along a
+  row of search results no longer opens the service's search several times over.
+- Scrolling a service's search results after editing the search box no longer mixes in other results.
+- Services that need an account come back by themselves when the speaker missed one request for them.
+- Focus no longer jumps to the room list when a rating button, a speaker's volume or a queue's last
+  track goes away under it.
 
 ## 0.1.4 — the player says more, and a long round of repairs
 

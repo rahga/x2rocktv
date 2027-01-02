@@ -7,7 +7,6 @@ import com.rahga.x2rock.lan.FakePlayer
 import com.rahga.x2rock.lan.connectTo
 import com.rahga.x2rock.lan.soapAction
 import com.rahga.x2rock.lan.soapFields
-import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.fakeHousehold
 import kotlinx.coroutines.CoroutineScope
@@ -103,8 +102,7 @@ class QueueViewModelTest {
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
-        household = fakeHousehold(fake, scope, addressBook = book, upnpPort = upnp.port)
+        household = fakeHousehold(fake, scope, upnpPort = upnp.port)
         runBlocking {
             household.connectTo(fake)
         }

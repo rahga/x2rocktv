@@ -42,7 +42,6 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.rahga.x2rock.ui.components.DotScanner
 import com.rahga.x2rock.ui.components.ScreenHeader
 import com.rahga.x2rock.ui.theme.AppCard
-import com.rahga.x2rock.ui.theme.requestFocusRetrying
 import com.rahga.x2rock.ui.theme.requestFocusWhenResumed
 import com.rahga.x2rock.viewmodel.BetaReportViewModel
 
@@ -70,6 +69,15 @@ fun BetaReportScreen(onBack: () -> Unit, viewModel: BetaReportViewModel = hiltVi
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(Unit) { firstFocus.requestFocusWhenResumed(lifecycle) }
                     val blocks = remember(s.report.text) { s.report.text.split("\n\n").filter { it.isNotBlank() } }
+                    // Above, at full width: under the code it ran off the screen's foot.
+                    Text(
+                        "Scan with your phone to open this as a GitHub issue. Issues there are public. " +
+                            "Nothing is sent until you submit it, and you can edit it first. " +
+                            "It holds no addresses, serial numbers or Sonos ids.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -89,17 +97,7 @@ fun BetaReportScreen(onBack: () -> Unit, viewModel: BetaReportViewModel = hiltVi
                                 }
                             }
                         }
-                        Column(Modifier.width(360.dp)) {
-                            QrCode(s.report.url, Modifier.size(360.dp))
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                "Scan with your phone to open this as a GitHub issue. Issues there are public. " +
-                                    "Nothing is sent until you submit it, and you can edit it first. " +
-                                    "It holds no addresses, serial numbers or Sonos ids.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        QrCode(s.report.url, Modifier.size(360.dp))
                     }
                 }
             }

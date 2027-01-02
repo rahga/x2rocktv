@@ -105,8 +105,11 @@ fun X2RockNavGraph() {
     // draws it when it has nothing of its own to say, as Queue, Browse and Radio do (P-80).
     val sharedNotice by remember(playerViewModel) { playerViewModel.uiState.map { it.notice }.distinctUntilChanged() }
         .collectAsState(initial = null)
+    // Once only: the screen being left keeps focus through the fade, and a second quick Select on what
+    // opened this one opened it again on top of itself.
+    fun open(route: String) = navController.navigate(route) { launchSingleTop = true }
     fun openService(room: RoomRoute, serviceKey: String, containerId: String, title: String, favorite: String = "", kind: String = "") =
-        navController.navigate(
+        open(
             "services?${roomQuery(room)}&service=${Uri.encode(serviceKey)}" +
                 "&container=${Uri.encode(containerId)}&title=${Uri.encode(title)}&favorite=${Uri.encode(favorite)}" +
                 "&kind=${Uri.encode(kind)}"
@@ -128,19 +131,19 @@ fun X2RockNavGraph() {
             val accountOffered by accountViewModel.offered.collectAsState()
             val accountSignedIn by accountViewModel.signedIn.collectAsState()
             HomeScreen(
-                onOpenQueue = { navController.navigate("queue?${roomQuery(it)}") },
-                onOpenFavorites = { navController.navigate("favorites?${roomQuery(it)}") },
-                onOpenSearch = { navController.navigate("search?${roomQuery(it)}") },
-                onOpenNowPlaying = { navController.navigate("nowPlaying?${roomQuery(it)}") },
-                onOpenPreferredServices = { navController.navigate("preferredServices") },
-                onOpenAlarms = { navController.navigate("alarms") },
-                onOpenAbout = { navController.navigate("about") },
-                onOpenReport = { navController.navigate("report") },
+                onOpenQueue = { open("queue?${roomQuery(it)}") },
+                onOpenFavorites = { open("favorites?${roomQuery(it)}") },
+                onOpenSearch = { open("search?${roomQuery(it)}") },
+                onOpenNowPlaying = { open("nowPlaying?${roomQuery(it)}") },
+                onOpenPreferredServices = { open("preferredServices") },
+                onOpenAlarms = { open("alarms") },
+                onOpenAbout = { open("about") },
+                onOpenReport = { open("report") },
                 homeViewModel = homeViewModel,
                 playerViewModel = playerViewModel,
                 accountOffered = accountOffered,
                 accountSignedIn = accountSignedIn,
-                onOpenAccount = { navController.navigate("account") },
+                onOpenAccount = { open("account") },
             )
         }
 
@@ -178,8 +181,8 @@ fun X2RockNavGraph() {
             FavoritesScreen(
                 room = room,
                 onBack = back,
-                onOpenRadio = { navController.navigate("radio?${roomQuery(it)}") },
-                onOpenServices = { navController.navigate("services?${roomQuery(it)}") },
+                onOpenRadio = { open("radio?${roomQuery(it)}") },
+                onOpenServices = { open("services?${roomQuery(it)}") },
                 onOpenFavorite = { opened, serviceKey, containerId, favorite ->
                     // An artist is a place, not a whole to play: it opens as search opens one.
                     if (favorite.resource?.type == "ARTIST") openService(opened, serviceKey, containerId, favorite.name, kind = "artist")
@@ -199,7 +202,7 @@ fun X2RockNavGraph() {
                 // Search opened mints a new one, and a page opened on the old could not find the room.
                 onOpen = { opened, serviceKey, item -> openService(opened, serviceKey, item.id, item.title, kind = item.itemType) },
                 onSearchService = { opened, serviceKey, query ->
-                    navController.navigate("services?${roomQuery(opened)}&service=${Uri.encode(serviceKey)}&query=${Uri.encode(query)}")
+                    open("services?${roomQuery(opened)}&service=${Uri.encode(serviceKey)}&query=${Uri.encode(query)}")
                 },
                 onOpenSettings = ::openSettings,
                 sharedNotice = sharedNotice,
@@ -222,7 +225,7 @@ fun X2RockNavGraph() {
         ) { entry ->
             ServiceBrowseScreen(
                 room = room,
-                onOpenAppleMusic = { navController.navigate("applemusic?${roomQuery(it)}") },
+                onOpenAppleMusic = { open("applemusic?${roomQuery(it)}") },
                 onBack = back,
                 onPlayed = { played(entry) },
                 onOpenSettings = ::openSettings,

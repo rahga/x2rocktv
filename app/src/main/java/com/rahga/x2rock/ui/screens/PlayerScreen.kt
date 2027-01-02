@@ -19,6 +19,7 @@ import com.rahga.x2rock.ui.components.exitOnKey
 import com.rahga.x2rock.ui.theme.requestFocusRetrying
 import com.rahga.x2rock.ui.theme.LocalArtColors
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.graphics.Brush
@@ -33,8 +34,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Add
 import com.rahga.x2rock.viewmodel.roomActivity
 import com.rahga.x2rock.viewmodel.hasSource
 import androidx.compose.material.icons.filled.Repeat
@@ -71,7 +70,6 @@ import com.rahga.x2rock.lan.SNOOZE_MINUTES
 import com.rahga.x2rock.smapi.Thumb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +79,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -261,6 +258,7 @@ fun PlayerPane(
                     TvInfo(state, viewModel, sidebarFocusRequester, volumeEntry)
                     ProgressBar(state, onSeekBy = {}, onSeekTo = {})
                     TvControls(
+                        rescue = paneScope,
                         state = state,
                         viewModel = viewModel,
                         firstFocusRequester = detailFocusRequester,
@@ -707,11 +705,11 @@ private fun PlaybackControls(
                     if (rating.style == SonosHousehold.RatingStyle.FAVORITE) {
                         // Deezer's pair, as the Sonos app draws it: a heart that toggles, and a ban
                         // that skips the track and so is never shown as set.
-                        HeartButton(favorite = rating.current == Thumb.UP) { viewModel.rateUp() }
-                        BanButton { viewModel.rateDown() }
+                        HeartButton(favorite = rating.current == Thumb.UP, Modifier.leaving()) { viewModel.rateUp() }
+                        BanButton(Modifier.leaving()) { viewModel.rateDown() }
                     } else {
-                        RateButton(up = true, selected = rating.current == Thumb.UP) { viewModel.rateUp() }
-                        RateButton(up = false, selected = rating.current == Thumb.DOWN) { viewModel.rateDown() }
+                        RateButton(up = true, selected = rating.current == Thumb.UP, Modifier.leaving()) { viewModel.rateUp() }
+                        RateButton(up = false, selected = rating.current == Thumb.DOWN, Modifier.leaving()) { viewModel.rateDown() }
                     }
                 }
             }
@@ -787,7 +785,7 @@ private fun PlaybackControls(
             }
         }
 
-        SpeakerRows(state, viewModel, exitLeftFocusRequester)
+        SpeakerRows(state, viewModel, exitLeftFocusRequester, playPauseFocusRequester, rescue)
     }
 }
 
@@ -854,6 +852,8 @@ private fun TvControls(
     onOpenSearch: () -> Unit,
     groupFocusRequester: FocusRequester,
     onOpenGroup: () -> Unit,
+    /** The pane's, which outlives a speaker's row: see [handFocusOnLeave]. */
+    rescue: CoroutineScope,
 ) {
     // The pane's full width, so the rows centre on the pane: as wide as its widest row only, the
     // column sat at the left and centred them on itself, off the pane's middle.
@@ -913,7 +913,7 @@ private fun TvControls(
             ConfigureButton(state, onOpenConfigure, configureFocusRequester)
         }
 
-        SpeakerRows(state, viewModel, exitLeftFocusRequester)
+        SpeakerRows(state, viewModel, exitLeftFocusRequester, firstFocusRequester, rescue)
     }
 }
 
@@ -935,11 +935,12 @@ private fun PlayerVolumeRow(
     entry: PlayerVolumeEntry,
     viewModel: PlayerViewModel,
     exitLeftFocusRequester: FocusRequester,
+    modifier: Modifier,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 4.dp).focusGroup()
+        modifier = modifier.padding(vertical = 4.dp).focusGroup()
     ) {
         Text(
             text = entry.playerName,
@@ -961,14 +962,24 @@ private fun PlayerVolumeRow(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SpeakerRows(state: PlayerUiState, viewModel: PlayerViewModel, exitLeftFocusRequester: FocusRequester) {
+private fun SpeakerRows(
+    state: PlayerUiState,
+    viewModel: PlayerViewModel,
+    exitLeftFocusRequester: FocusRequester,
+    /** Where focus goes when the speaker under it leaves the room, and the pane's scope: see [handFocusOnLeave]. */
+    onLeave: FocusRequester,
+    rescue: CoroutineScope,
+) {
     if (state.playerVolumes.isEmpty()) return
     Spacer(modifier = Modifier.height(24.dp))
     Text("Speakers", style = MaterialTheme.typography.titleSmall)
     Spacer(modifier = Modifier.height(8.dp))
     Column(Modifier.lowerZone("speakers")) {
         state.playerVolumes.forEach { entry ->
-            PlayerVolumeRow(entry, viewModel, exitLeftFocusRequester)
+            // Keyed, so that one leaving does not put another speaker's level under the remote.
+            key(entry.playerId) {
+                PlayerVolumeRow(entry, viewModel, exitLeftFocusRequester, Modifier.handFocusOnLeave(onLeave, rescue))
+            }
         }
     }
 }

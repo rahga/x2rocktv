@@ -1,5 +1,6 @@
 package com.rahga.x2rock.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -70,7 +71,7 @@ internal fun TwoLineButton(
 internal fun GroupButton(onClick: () -> Unit, focusRequester: FocusRequester) =
     PlaceButton(Icons.Filled.SpeakerGroup, "Group", onClick, Modifier.focusRequester(focusRequester))
 
-/** How far a [Named] name may reach past either end of its row: "Cancel sleep timer" needs most. */
+/** How far a [Named] name may reach past either end of its row: "Configure · sleep at 8:58 PM" needs most. */
 internal val LABEL_OVERHANG = 48.dp
 
 /**
@@ -136,9 +137,14 @@ internal fun ModeButton(icon: ImageVector, description: String, onClick: () -> U
     }
 }
 
+/** A setting as a full-width row: its name, and On or Off. */
 @Composable
-internal fun HeartButton(favorite: Boolean, onClick: () -> Unit) {
-    IconAppButton(onClick = onClick) {
+internal fun ToggleButton(label: String, on: Boolean, onClick: () -> Unit) =
+    AppButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text("$label   ${if (on) "On" else "Off"}") }
+
+@Composable
+internal fun HeartButton(favorite: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    IconAppButton(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             contentDescription = if (favorite) "A favourite — remove it" else "Add to favourites",
@@ -149,8 +155,8 @@ internal fun HeartButton(favorite: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun BanButton(onClick: () -> Unit) {
-    IconAppButton(onClick = onClick) {
+internal fun BanButton(modifier: Modifier, onClick: () -> Unit) {
+    IconAppButton(onClick = onClick, modifier = modifier) {
         Icon(Icons.Outlined.Block, contentDescription = "Don't play this again", modifier = Modifier.size(30.dp))
     }
 }
@@ -158,8 +164,8 @@ internal fun BanButton(onClick: () -> Unit) {
 /** A thumb, filled once the track is already rated that way and outlined otherwise. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-internal fun RateButton(up: Boolean, selected: Boolean, onClick: () -> Unit) {
-    IconAppButton(onClick = onClick) {
+internal fun RateButton(up: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    IconAppButton(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = when {
                 up && selected -> Icons.Filled.ThumbUp

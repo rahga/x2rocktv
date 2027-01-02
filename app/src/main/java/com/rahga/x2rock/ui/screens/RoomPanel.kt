@@ -2,30 +2,23 @@ package com.rahga.x2rock.ui.screens
 
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import com.rahga.x2rock.ui.components.StepMark
-import com.rahga.x2rock.ui.components.mutedInk
 import com.rahga.x2rock.ui.components.stepMarksShown
 import com.rahga.x2rock.ui.theme.requestFocusSafely
 import androidx.compose.ui.focus.onFocusChanged
@@ -66,7 +59,6 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.tv.material3.Icon
-import kotlin.math.roundToInt
 
 /**
  * Everything one room can be told to do, on one surface.
@@ -133,13 +125,13 @@ fun RoomPanel(
      * Which half to show: false for grouping (Everywhere, the two room lists, Presets), true for
      * Configure (Source, Sleep timer, Sound, Room settings), each opened by its own pane button.
      */
-    configure: Boolean = false,
+    configure: Boolean,
     /** When a running sleep timer ends, as a clock time, or null for none. */
-    sleepEndsAt: String? = null,
-    onSetSleep: (minutes: Int) -> Unit = {},
-    onCancelSleep: () -> Unit = {},
+    sleepEndsAt: String?,
+    onSetSleep: (minutes: Int) -> Unit,
+    onCancelSleep: () -> Unit,
     /** True while the panel is closing and handing focus back: focus leaving it then is the point. */
-    releasing: Boolean = false,
+    releasing: Boolean,
 ) {
     val firstFocus = rememberAutoFocusRequester()
     val members = playerNames.size
@@ -163,7 +155,7 @@ fun RoomPanel(
     var focusNext by remember { mutableStateOf<String?>(null) }
     fun neighbour(keys: List<String>, key: String): String? {
         val at = keys.indexOf(key)
-        return keys.getOrNull(at + 1) ?: keys.getOrNull(at - 1)?.takeIf { at > 0 }
+        return keys.getOrNull(at + 1) ?: keys.getOrNull(at - 1)
     }
     var panelHasFocus by remember { mutableStateOf(false) }
     // Not while closing: a hand-off whose first attempt missed retries a frame later, and this pulled
@@ -216,7 +208,9 @@ fun RoomPanel(
             // This room, and whatever is grouped with it. Drawn even when it is alone: it is what the
             // panel opens onto.
             PanelSection("Rooms in this group")
-            playerNames.forEachIndexed { index, (playerId, name) ->
+            // Keyed, here and below, so focus stays on a room and not on a place in the list: when a row
+            // above left, the next Select acted on the room that had moved up under the remote.
+            playerNames.forEachIndexed { index, (playerId, name) -> key(playerId) {
                 val coordinator = playerId == group.coordinatorId
                 RoomRow(
                     // Coordinator first, so this is the room the panel is named after.
@@ -233,12 +227,12 @@ fun RoomPanel(
                         }
                     },
                 )
-            }
+            } }
 
             // And the rooms that could join it.
             if (otherGroups.isNotEmpty()) {
                 PanelSection("Rooms not in this group")
-                otherGroups.forEach { other ->
+                otherGroups.forEach { other -> key(other.id) {
                     RoomRow(
                         name = other.label,
                         subtitle = rooms[other.id]?.let { roomRowLines(it, other.playbackState ?: PlaybackStates.IDLE).firstOrNull() }
@@ -250,7 +244,7 @@ fun RoomPanel(
                         },
                         modifier = Modifier.focusRequester(rowFocusFor(other.id)),
                     )
-                }
+                } }
             } else if (members > 1) {
                 Text(
                     "Every room is in this group.",
@@ -328,35 +322,27 @@ fun RoomPanel(
                     // A stereo pair's, as the Sonos app's EQ has it after Treble. Beta: never written
                     // to a pair, so read only with Beta features on (`Balance`, issue #2).
                     shownTone.balance?.let { ToneRow("Balance", it, onStepBalance, shown = balanceLabel(it), beta = true) }
-                    AppButton(onClick = onToggleLoudness, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (shownTone.loudness) "Loudness   On" else "Loudness   Off")
-                    }
+                    ToggleButton("Loudness", shownTone.loudness, onToggleLoudness)
                     // Only where the speaker has a calibration to turn back on; measuring is the app's.
                     shownTone.trueplay?.takeIf { it.available }?.let { trueplay ->
-                        AppButton(onClick = onToggleTrueplay, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (trueplay.enabled) "TruePlay   On" else "TruePlay   Off")
-                        }
+                        ToggleButton("TruePlay", trueplay.enabled, onToggleTrueplay)
                     }
                     // The Sonos app's Sub audio and Surround audio, only where the room has the speakers:
                     // its zone names them, which an EQ probe cannot say (SonosHousehold.satellites).
                     shownTone.satellites?.let { s ->
                         s.subOn?.let { on ->
-                            AppButton(onClick = onToggleSub, modifier = Modifier.fillMaxWidth()) { Text(if (on) "Sub   On" else "Sub   Off") }
+                            ToggleButton("Sub", on, onToggleSub)
                         }
                         s.subLevel?.let { ToneRow("Sub level", it, onStepSub) }
                         s.surroundsOn?.let { on ->
-                            AppButton(onClick = onToggleSurrounds, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (on) "Surrounds   On" else "Surrounds   Off")
-                            }
+                            ToggleButton("Surrounds", on, onToggleSurrounds)
                         }
                         s.tvLevel?.let { ToneRow("Surrounds for TV", it, onStepSurround) }
                         s.musicLevel?.let { ToneRow("Surrounds for music", it, onStepMusicSurround) }
                     }
                 }
                 info.crossfade?.let { on ->
-                    AppButton(onClick = onToggleCrossfade, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (on) "Crossfade   On" else "Crossfade   Off")
-                    }
+                    ToggleButton("Crossfade", on, onToggleCrossfade)
                 }
 
                 // The room's own speaker's switches, as the Sonos app keeps them under its settings. UPnP,
@@ -390,21 +376,15 @@ fun RoomPanel(
                     )
                 }
                 light?.let { on ->
-                    AppButton(onClick = onToggleStatusLight, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (on) "Status light   On" else "Status light   Off")
-                    }
+                    ToggleButton("Status light", on, onToggleStatusLight)
                 }
                 // Worded as the Sonos app's Button Control: "On" means the buttons work, which is unlocked.
                 locked?.let { isLocked ->
-                    AppButton(onClick = onToggleTouchControls, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (isLocked) "Touch controls   Off" else "Touch controls   On")
-                    }
+                    ToggleButton("Touch controls", !isLocked, onToggleTouchControls)
                 }
                 // The soundbar's own TV-remote settings, written to the soundbar wherever it sits in the group.
                 shownTone?.remote?.let { remote ->
-                    AppButton(onClick = onToggleRemoteFeedback, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (remote.feedback) "Remote feedback light   On" else "Remote feedback light   Off")
-                    }
+                    ToggleButton("Remote feedback light", remote.feedback, onToggleRemoteFeedback)
                     // A third word, which the service documents and nobody here has seen, is said and not toggled.
                     when (remote.irRepeaterOn) {
                         null -> Text(
@@ -413,9 +393,7 @@ fun RoomPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         )
-                        else -> AppButton(onClick = onToggleIrRepeater, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (remote.irRepeaterOn == true) "IR repeater   On" else "IR repeater   Off")
-                        }
+                        else -> ToggleButton("IR repeater", remote.irRepeaterOn == true, onToggleIrRepeater)
                     }
                 }
                 if (info.hasTvInput) {

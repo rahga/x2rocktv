@@ -37,7 +37,7 @@ class SaveFavoriteTest {
         server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val action = request.getHeader("SOAPACTION").orEmpty().substringAfter('#').trim('"')
+                    val action = soapAction(request)
                     requests += action to request.body.readUtf8()
                     return when (action) {
                         "GetPositionInfo" -> {
@@ -53,7 +53,7 @@ class SaveFavoriteTest {
                             saved = true
                             MockResponse().setBody(FakePlayer.fixtureText("CreateObject.favorite.xml"))
                         }
-                        else -> MockResponse().setBody("<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body/></s:Envelope>")
+                        else -> unknownAction()
                     }
                 }
             }

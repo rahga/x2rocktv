@@ -28,7 +28,6 @@ import androidx.tv.material3.Text
 import com.rahga.x2rock.ui.components.DotScanner
 import com.rahga.x2rock.ui.components.ScreenHeader
 import com.rahga.x2rock.ui.theme.AppButton
-import com.rahga.x2rock.ui.theme.requestFocusRetrying
 import com.rahga.x2rock.ui.theme.requestFocusWhenResumed
 import com.rahga.x2rock.viewmodel.AccountViewModel
 import com.rahga.x2rock.viewmodel.AccountViewModel.Step

@@ -96,9 +96,8 @@ the room reporting PLAYING with the new content.
 Seen in the app's System tab and Settings (viewed, nothing changed):
 
 - **Room order.** The System tab has a **Sort** menu — *Actively playing* (the default),
-  *Frequently used*, *Alphabetical* — and **Pin**. CLAUDE.md's rule that the room list is
-  alphabetical rests on "Sonos has nothing positional". That premise is no longer true of the app.
-  Whether any of it is the household's or only the app's is not known. Owner's call: PUNCH P-20.
+  *Frequently used*, *Alphabetical* — and **Pin**. x2rocktv's room list can be reordered by hand
+  since 2026-10-17, on this device alone; the app's own order cannot be read over the LAN.
 - **Room settings, home theatre.** The app offers Surround audio (on/off, levels), Sub audio
   (on/off, level), TV autoplay, Ungroup on autoplay, TV dialog sync and Group audio delay.
   x2rocktv has night sound, speech enhancement, tone, loudness, status light, touch controls, IR
@@ -134,4 +133,4 @@ Seen in the app's System tab and Settings (viewed, nothing changed):
 6. ~~Editing and removing alarms~~ (T-19, done).
 
 Not attainable: YouTube Music browse and search (Google's gate), Apple Music library (empty
-credential), Bandcamp until the household relinks it.
+credential), Bandcamp (relinking it did not help: the table above).

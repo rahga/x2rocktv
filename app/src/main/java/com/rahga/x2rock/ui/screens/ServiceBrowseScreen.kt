@@ -308,10 +308,11 @@ private fun ServicePage(
     val fieldFocus = remember { FocusRequester() }
     val resultsFocus = remember { FocusRequester() }
     val searchButtonFocus = remember { FocusRequester() }
-    // A level that fails replaces the rows focus was on with its words: focus goes to the search, one
+    // A level that fails, or turns out to hold nothing, puts words where the rows were: focus goes to the search, one
     // press up as always, or to Back where the service has none — never left to fall (P-119).
-    LaunchedEffect(results is ServiceBrowseViewModel.Results.Failed) {
-        if (results !is ServiceBrowseViewModel.Results.Failed || searching) return@LaunchedEffect
+    val noRows = results.let { it is ServiceBrowseViewModel.Results.Failed || (it is ServiceBrowseViewModel.Results.Found && it.items.isEmpty()) }
+    LaunchedEffect(noRows) {
+        if (!noRows || searching) return@LaunchedEffect
         if (!(categories.isNotEmpty() && searchButtonFocus.requestFocusRetrying())) backFocus.requestFocusRetrying()
     }
     // The field takes focus, and with it the keyboard, only on stepping into the search — never on
@@ -336,7 +337,7 @@ private fun ServicePage(
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             categories.forEach { c ->
-                CategoryChip(c.id, c == category) { viewModel.setCategory(c) }
+                ChoiceButton(c.id.replaceFirstChar { it.uppercase() }, c == category) { viewModel.setCategory(c) }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -476,14 +477,14 @@ private fun ServicePage(
     }
 }
 
-/** A search category, the chosen one outlined, as the radio and Apple Music screens mark theirs. */
+/** One of a few kinds to search for, the chosen one outlined, as the radio screen marks its category. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
     AppButton(
         onClick = onClick,
         modifier = if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(50)) else Modifier,
-    ) { Text(label.replaceFirstChar { it.uppercase() }) }
+    ) { Text(label) }
 }
 
 @Composable

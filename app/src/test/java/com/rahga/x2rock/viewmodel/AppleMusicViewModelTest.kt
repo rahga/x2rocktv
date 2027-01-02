@@ -4,10 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import com.rahga.x2rock.apple.AppleMusicItem
 import com.rahga.x2rock.apple.ITunesSearch
 import com.rahga.x2rock.lan.FakePlayer
-import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.connectTo
 import com.rahga.x2rock.lan.soapAction
+import com.rahga.x2rock.lan.unknownAction
 import com.rahga.x2rock.lan.fakeHousehold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -60,17 +60,16 @@ class AppleMusicViewModelTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     soapActions += soapAction(request)
+                    if (soapAction(request) != "AddURIToQueue") return unknownAction()
                     return MockResponse().setBody("<s:Envelope><s:Body><u:AddURIToQueueResponse/></s:Body></s:Envelope>")
                 }
             }
             start(InetAddress.getByName("127.0.0.1"), 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
         household = fakeHousehold(
             fake,
             scope,
-            addressBook = book,
             upnpPort = upnp.port,
             settleMillis = 2_000,
         )

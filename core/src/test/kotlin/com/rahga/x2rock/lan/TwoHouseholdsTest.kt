@@ -62,11 +62,9 @@ class TwoHouseholdsTest {
             start(loopback, 0)
         }
         scope = CoroutineScope(SupervisorJob())
-        val book = PlayerAddressBook()
         household = fakeHousehold(
             fake,
             scope,
-            addressBook = book,
             upnpPort = status.port,
             seeds = seeds,
             ssdp = { bothHouseholds() },
@@ -156,11 +154,9 @@ class TwoHouseholdsTest {
 
     /** The office case, SSDP dropped, with two systems on it: mDNS must not guess either. */
     @Test fun `two households found by mDNS are a question too`() = runBlocking<Unit> {
-        val book = PlayerAddressBook()
         val mdnsOnly = fakeHousehold(
             fake,
             scope,
-            addressBook = book,
             upnpPort = status.port,
             mdns = { bothHouseholds() },
         )

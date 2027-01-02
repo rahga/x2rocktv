@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -37,14 +36,14 @@ import kotlin.math.cos
  * Only the draw phase reads the clock, so a row playing costs a redraw a frame, not a recomposition.
  */
 @Composable
-fun DotEqualizer(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp, description: String? = null) {
+fun DotEqualizer(color: Color, description: String? = null) {
     val clock by rememberInfiniteTransition(label = "equalizer").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(LOOP_MILLIS, easing = LinearEasing)),
         label = "equalizer clock",
     )
-    Canvas(modifier.size(size).semantics { description?.let { contentDescription = it } }) {
+    Canvas(Modifier.size(18.dp).semantics { description?.let { contentDescription = it } }) {
         val pitch = this.size.width / COLUMNS
         val rowPitch = this.size.height / ROWS
         val dot = minOf(pitch, rowPitch) * 0.62f
@@ -92,11 +91,8 @@ private const val LOOP_MILLIS = 4_400
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun DotScanner(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-    description: String = "Loading",
-) {
+fun DotScanner(description: String = "Loading") {
+    val color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
     val clock by rememberInfiniteTransition(label = "scanner").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -104,7 +100,7 @@ fun DotScanner(
         label = "scanner clock",
     )
     Canvas(
-        modifier
+        Modifier
             .size(width = SCAN_BLOCK * SCAN_BLOCKS + SCAN_GAP * (SCAN_BLOCKS - 1), height = SCAN_BLOCK)
             .semantics { contentDescription = description }
     ) {

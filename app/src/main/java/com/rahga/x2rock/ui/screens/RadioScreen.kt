@@ -1,5 +1,6 @@
 package com.rahga.x2rock.ui.screens
 
+import com.rahga.x2rock.ui.theme.requestFocusSafely
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +62,7 @@ fun RadioScreen(
     onBack: () -> Unit,
     /** The activity's: its bar says what the room now plays, as Browse's does. */
     playerViewModel: PlayerViewModel,
-    /** A station started: back to the room, or not, as Browse's "Stay here" says. */
+    /** A station started: back to the room, or not, as the header's [StayPin] says. */
     onPlayed: () -> Unit,
     viewModel: RadioViewModel = hiltViewModel(),
     afterPlaying: AfterPlayingViewModel = hiltViewModel(),
@@ -108,13 +108,13 @@ fun RadioScreen(
                                         ),
                                 ) { Text("Play a URL", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
-                            itemsIndexed(viewModel.categories) { index, category ->
+                            items(viewModel.categories) { category ->
                                 val isSelected = category == selected && !byUrl
                                 AppButton(
                                     onClick = { viewModel.select(category) },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                                        .then(if (category == selected) Modifier.focusRequester(firstFocus) else Modifier)
                                         .then(
                                             if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
                                             else Modifier
@@ -147,7 +147,8 @@ fun RadioScreen(
                                 is RadioViewModel.Stations.Failed -> Column {
                                     Text(s.message, style = MaterialTheme.typography.bodyMedium)
                                     Spacer(Modifier.height(16.dp))
-                                    AppButton(onClick = { viewModel.retry() }) { Text("Retry") }
+                                    // The button leaves with the press; its category, Popular as the screen opens, takes focus.
+                                    AppButton(onClick = { firstFocus.requestFocusSafely(); viewModel.retry() }) { Text("Retry") }
                                 }
                                 is RadioViewModel.Stations.Loaded ->
                                     if (s.stations.isEmpty()) {

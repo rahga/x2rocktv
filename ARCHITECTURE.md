@@ -166,7 +166,7 @@ app/src/main/java/com/rahga/x2rock/             (Android TV)
 │       ├── PaneButtons.kt         Named places, Group, the mode and rating buttons, the overhang
 │       │                          (Configure, in Sleep timer's old place, is in SleepTimer.kt)
 │       ├── RoomPanel.kt           everything one room can be told to do, in two halves: Group, Configure
-│       ├── QueueScreen.kt         the queue — click to jump, long-press to remove
+│       ├── QueueScreen.kt         the queue — click to jump, a hold opens its menu
 │       ├── FavoritesScreen.kt     Browse: presets, favourites by kind, playlists, recently played;
 │       │                          Radio and Music Services one press up
 │       ├── SearchScreen.kt        one search across every service and Apple Music, by section
@@ -307,7 +307,7 @@ Five things are asked for rather than pushed, each because nothing pushes it:
   accepts a subscription and never fires. Read once per room and after each write. Tone and
   the volume limit come from the same read.
 - **A track's rating**, from the service. Read once per room and track and after each press.
-- **Favourites**, read when their screen opens.
+- **Favourites**, read when their screen opens and each time it is returned to.
 - **Alarms**, read when their screen opens and after each change made there.
 
 ---
@@ -317,8 +317,7 @@ Five things are asked for rather than pushed, each because nothing pushes it:
 ### HomeViewModel
 Derives the room list from the household's flows — placed rooms in this device's order, the
 rest alphabetically after them (`sortGroups`, `movedRanks`) — and
-connects on first display. Tracks the selected group, sidebar visibility and the television's
-soundbar. Follows the *speakers* rather than the group id when a regroup mints new ids. Moves
+connects on first display. Tracks the selected group and the television's soundbar. Follows the *speakers* rather than the group id when a regroup mints new ids. Moves
 the selection to the television's room once it is known, but only while the selection is still
 the app's own default choice. Handles moving a room, party mode (optionally evening the levels
 first), joining, leaving, TV input, "This is my TV", the panel's sound and room settings and the
@@ -351,7 +350,7 @@ track where it now is (P-57); edits are serialised and guarded by the `UpdateID`
 so one made under another controller's edit is refused rather than landing on the wrong row (P-41).
 
 ### FavoritesViewModel
-Loads once on entry. Marks the active favourite by matching the current container name.
+Loads on entry, and again under what is shown on each return (P-141). Marks the active favourite by matching the current container name.
 
 ---
 
@@ -390,7 +389,7 @@ reading the topology itself. `CLAUDE.md` records the two bugs that shape this.
 Only the seed's socket and coordinators' sockets carry the session: the seed holds
 `groups:1`, a coordinator its group's subscriptions. Losing one of those rebuilds. A member's
 socket carries only that speaker's own volume, so losing it evicts it from the pool and
-withdraws that level, and the next `groups:1` catch-up brings it back. Sockets are opened
+withdraws that level, and a catch-up brings it back, retried by itself until it does. Sockets are opened
 outside the pool's lock, so one slow or unreachable speaker never holds up the rest.
 
 Reconnection is capped exponential backoff, 1s doubling to 60s. It rebuilds from scratch
@@ -470,6 +469,7 @@ Commands and events are `[header, body]` frames over the WebSocket, not REST pat
 | RenderingControl | `SetEQ NightMode`, `SetEQ DialogLevel` | the two home-theatre toggles, sent to the soundbar |
 | RenderingControl | `GetEQ`, `SetEQ` (Sub and surround types) | Sub and surrounds: on/off and level |
 | RenderingControl | `SetBass`, `SetTreble`, `SetLoudness` (`Channel=Master`), `Get/SetRoomCalibrationStatus` | tone and TruePlay, sent to the speaker itself |
+| RenderingControl | `GetVolume`, `SetVolume` (`Channel=LF`, `RF`) | a stereo pair's Balance (Beta) |
 | DeviceProperties | `Get/SetLEDState`, `Get/SetButtonLockState` | Status light, Touch controls |
 | HTControl | `Get/SetLEDFeedbackState`, `Get/SetIRRepeaterState` | a soundbar's Remote feedback light and IR repeater |
 | AlarmClock | `ListAlarms`, `CreateAlarm`, `UpdateAlarm`, `DestroyAlarm`, `GetTimeNow`, `GetTimeZone` | the household's alarms and the clock they run on |
