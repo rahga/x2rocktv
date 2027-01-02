@@ -431,16 +431,24 @@ private fun TrackInfo(
                 when {
                     state.isLoading -> DotScanner()
                     state.trackName != null -> {
+                        // One line each while an error stands below them: a long title and artist
+                        // and the error together pushed the places row off the safe area (Streamer).
+                        val failed = state.playbackError != null
                         Text(
                             text = state.trackName,
                             style = MaterialTheme.typography.displaySmall,
-                            maxLines = 2,
+                            maxLines = if (failed) 1 else 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         val subtitle = state.trackLine()
                         if (subtitle.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text(subtitle, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = if (failed) 1 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         // A service radio station can carry a track *and* a streamInfo, so
                         // show what the station says only when it says something the title
