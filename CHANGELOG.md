@@ -12,6 +12,8 @@ rise by one with every build that leaves the developer's machine.
 - When a service plays nothing, such as one whose subscription has ended, the app says so and names it.
   It used to go back to a player reading "Stopped".
 - A favorite added from a service's page is in Browse when you go back to it.
+- Pause works while a room is still loading what it is about to play. The button used to show Play until
+  the sound began, and the remote's Pause did nothing.
 
 ## 0.1.4 — the player says more, and a long round of repairs
 

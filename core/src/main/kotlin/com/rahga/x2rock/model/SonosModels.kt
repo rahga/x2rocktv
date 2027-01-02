@@ -480,7 +480,14 @@ object RepeatModes {
     const val ONE = "REPEAT_ONE"
 }
 
+/** Sound is coming out, so the position is moving. What a press does is [isPlayingOrBuffering]. */
 fun String.isPlaying() = this == PlaybackStates.PLAYING
+
+/**
+ * Playing, or about to: the state a Pause acts on. A player takes `pause` and `togglePlayPause`
+ * while BUFFERING and stops there, a queue PAUSED and a station IDLE (Bedroom, 2027-01-01).
+ */
+fun String.isPlayingOrBuffering() = isPlaying() || this == PlaybackStates.BUFFERING
 
 /** False only when the group is idle, i.e. there is no track worth asking the API about. */
 fun String.hasLoadedContent() = this != PlaybackStates.IDLE

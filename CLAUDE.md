@@ -904,6 +904,9 @@ the Sonos app" and `lan-transport.md`'s "A service item". What it settled:
 - **A service that plays nothing is named** (owner, 2027-01-01): a press fails with "TIDAL lost the connection,
   or its account has lapsed", which is all the player says of a cancelled subscription, and the pane keeps
   saying it. The player walks a dead queue by itself, so a change of *track* does not clear a queue's error.
+- **A buffering room is one Pause acts on** (P-142, `isPlayingOrBuffering`): the player takes `pause` and
+  `togglePlayPause` then, and stops. `isPlaying` is for what needs the sound itself: a moving position, a
+  start that counts.
 - **Browse reads its lists again when it is returned to** (P-141), under what is shown: emptying them drops focus.
 - **The content colour is provided once, at the root** (`X2RockTheme`). tv-material derives a
   transparent container's content colour from `LocalContentColor`, whose default is black, and the

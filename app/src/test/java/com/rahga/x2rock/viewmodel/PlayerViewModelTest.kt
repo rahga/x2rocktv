@@ -6,6 +6,7 @@ import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.fakeHousehold
 import com.rahga.x2rock.model.RepeatModes
 import com.rahga.x2rock.model.isPlaying
+import com.rahga.x2rock.ui.screens.playPauseGlyph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -412,6 +413,25 @@ class PlayerViewModelTest {
         fake.awaitCommand("play", 3_000)
         assertEquals("Pause to a paused room sent something", 0, fake.commandsNamed("pause"))
         assertEquals(0, fake.commandsNamed("togglePlayPause"))
+    }
+
+    /**
+     * A room still buffering is stopped by a Pause, as the player allows, and a Play is not sent
+     * again. It used to count as not playing, so a slow or stuck start could not be paused (P-142).
+     */
+    @Test fun `a buffering room takes a pause, and says it is playing`() = runBlocking<Unit> {
+        val controls = publisher.controls!!
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_BUFFERING")
+        withTimeout(5_000) { viewModel.uiState.first { it.playbackState == "PLAYBACK_STATE_BUFFERING" } }
+        assertEquals("Pause", viewModel.uiState.value.playPauseGlyph().second)
+        withTimeout(5_000) { while (publisher.states.lastOrNull()?.playing != true) delay(20) }
+        fake.clearHistory()
+
+        controls.play()
+        controls.pause()
+
+        fake.awaitCommand("pause", 3_000)
+        assertEquals("Play to a buffering room sent something", 0, fake.commandsNamed("play"))
     }
 
     /** A hold on the volume sets an exact level, and steps still waiting are not sent after it. */

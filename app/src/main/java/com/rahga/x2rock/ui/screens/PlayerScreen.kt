@@ -97,7 +97,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.rahga.x2rock.model.RepeatModes
-import com.rahga.x2rock.model.isPlaying
+import com.rahga.x2rock.model.isPlayingOrBuffering
 import com.rahga.x2rock.ui.components.handOffFocus
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
@@ -509,12 +509,13 @@ private fun TrackInfo(
 }
 
 /**
- * What the play/pause control shows: Play when not playing; Pause, or Stop for a live stream that
- * cannot pause — pausing one leaves the room IDLE (verified on hardware), so Stop is what happens.
+ * What the play/pause control shows: Play when not playing or buffering; Pause, or Stop for a live
+ * stream that cannot pause — pausing one leaves the room IDLE (verified on hardware), so Stop is
+ * what happens.
  * The pane's button and the now-playing bar share it so the rule cannot drift.
  */
 internal fun PlayerUiState.playPauseGlyph(): Pair<ImageVector, String> = when {
-    !playbackState.isPlaying() -> Icons.Filled.PlayArrow to "Play"
+    !playbackState.isPlayingOrBuffering() -> Icons.Filled.PlayArrow to "Play"
     actions.canPause -> Icons.Filled.Pause to "Pause"
     else -> Icons.Filled.Stop to "Stop"
 }

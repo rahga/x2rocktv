@@ -14,6 +14,7 @@ import com.rahga.x2rock.model.RepeatModes
 import com.rahga.x2rock.model.Track
 import com.rahga.x2rock.model.hasLoadedContent
 import com.rahga.x2rock.model.isPlaying
+import com.rahga.x2rock.model.isPlayingOrBuffering
 import com.rahga.x2rock.smapi.Thumb
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -597,7 +598,9 @@ class PlayerViewModel @Inject constructor(
             nowPlaying.publish(title, subtitle, state.albumName, state.durationMillis, state.albumArtUrl)
         }
 
-        val playing = state.playbackState.isPlaying()
+        // A buffering room is playing to the system too: it pauses only what says it is playing, so a
+        // play/pause key would have come back as a Play. The position waits for the sound itself.
+        val playing = state.playbackState.isPlayingOrBuffering()
         // Idle is a playback state, not the absence of a title. A soundbar on TV audio has
         // no track metadata and is still playing.
         val idle = !state.playbackState.hasLoadedContent()
@@ -616,7 +619,7 @@ class PlayerViewModel @Inject constructor(
         // Where it is now, not where it was last reported: Sonos reports only on play, pause, seek
         // and a new track, and the session stamps the position "now", so a room selected minutes
         // after its last report was published minutes behind (P-61).
-        nowPlaying.publishState(playing, idle, positionNow(state.positionMillis, reportedAt, playing, state.durationMillis), actions)
+        nowPlaying.publishState(playing, idle, positionNow(state.positionMillis, reportedAt, state.playbackState.isPlaying(), state.durationMillis), actions)
     }
 
     // ------------------------------------------------------------ transport
@@ -637,17 +640,18 @@ class PlayerViewModel @Inject constructor(
      */
     fun play() {
         val state = uiState.value
-        if (state.playbackState.isPlaying() || !state.actions.canPlay) return
+        if (state.playbackState.isPlayingOrBuffering() || !state.actions.canPlay) return
         command("play") { household.play(it) }
     }
 
     /**
-     * An explicit Pause, which a room not playing ignores. A live stream cannot pause, only stop,
-     * and the toggle is what stops it, as the pane's own button does.
+     * An explicit Pause, which a room not playing ignores; one still buffering is stopped before it
+     * starts. A live stream cannot pause, only stop, and the toggle is what stops it, as the pane's
+     * own button does.
      */
     fun pause() {
         val state = uiState.value
-        if (!state.playbackState.isPlaying()) return
+        if (!state.playbackState.isPlayingOrBuffering()) return
         command("pause") { if (state.actions.canPause) household.pause(it) else household.togglePlayPause(it) }
     }
 

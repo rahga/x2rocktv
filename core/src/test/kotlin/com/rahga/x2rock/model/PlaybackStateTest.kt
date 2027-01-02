@@ -15,6 +15,14 @@ class PlaybackStateTest {
     }
 
     @Test
+    fun `a buffering room is one a pause acts on`() {
+        assertTrue(PlaybackStates.PLAYING.isPlayingOrBuffering())
+        assertTrue(PlaybackStates.BUFFERING.isPlayingOrBuffering())
+        assertFalse(PlaybackStates.PAUSED.isPlayingOrBuffering())
+        assertFalse(PlaybackStates.IDLE.isPlayingOrBuffering())
+    }
+
+    @Test
     fun `only IDLE has no loaded content`() {
         // This is what decides whether the sidebar poll spends a request on a room.
         assertFalse(PlaybackStates.IDLE.hasLoadedContent())
