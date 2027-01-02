@@ -331,9 +331,13 @@ class QueueViewModel @Inject constructor(
      */
     private var latestRead = 0
 
+    /** The group the list showing was read from. */
+    private var shownFrom: String? = null
+
     private suspend fun read(quiet: Boolean) {
         val mine = ++latestRead
         if (!quiet || _uiState.value !is UiState.Success) _uiState.value = UiState.Loading
+        val from = room.currentOrNull()
         runCatching {
             // The queue is the one thing still asked for rather than pushed; what is
             // playing is already known from the household's subscriptions.
@@ -343,12 +347,19 @@ class QueueViewModel @Inject constructor(
             .onSuccess { (version, state) ->
                 if (mine != latestRead) return@onSuccess
                 _uiState.value = state
+                shownFrom = from
                 // The version after the list it belongs to: an edit waiting on it then checks its
                 // track against this list, not the one before. The other way round it woke a moment
                 // early and acted on the old list.
                 _updateId.value = version ?: "0"
             }
-            .onFailure { if (mine == latestRead) _uiState.value = UiState.Error(it.message ?: "Failed to load queue") }
+            .onFailure {
+                if (mine != latestRead) return@onFailure
+                // The list on screen is still this room's, if older: kept, rather than taken from under
+                // the remote because another controller was editing the queue while it was read.
+                if (quiet && _uiState.value is UiState.Success && from != null && from == shownFrom) _notice.failure("read the queue again", it)
+                else _uiState.value = UiState.Error(it.message ?: "Failed to load queue")
+            }
     }
 
     private companion object {

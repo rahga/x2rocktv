@@ -6,11 +6,14 @@ import com.rahga.x2rock.lan.ReplyTimeoutException
 import com.rahga.x2rock.lan.SonosCommandException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -72,11 +75,27 @@ class TransientNotice(private val scope: CoroutineScope) {
  * left by Back — is still said wherever the viewer now is, rather than on a screen nobody can see.
  */
 @Singleton
-class SharedNotice @Inject constructor(scope: CoroutineScope) {
+class SharedNotice @Inject constructor(private val scope: CoroutineScope) {
     private val line = TransientNotice(scope)
     val text: StateFlow<String?> = line.text
     fun post(message: String) = line.post(message)
     fun failure(what: String, e: Throwable) = line.failure(what, e)
+
+    /**
+     * Run [block] in the application's scope and answer what it did, so that [screen] going does not
+     * stop it half-way: Back while a press was "Starting…" left a preset's rooms half-grouped (P-70),
+     * and a queue cleared with nothing put in it. While the screen lives, its own line says a failure,
+     * where the viewer is; once it has gone, this one does. Begun on the caller's thread.
+     */
+    suspend fun <T> outlasting(screen: CoroutineScope, what: String, block: suspend () -> T): T =
+        scope.async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                block()
+            } catch (e: Throwable) {
+                if (!screen.isActive) failure(what, e)
+                throw e
+            }
+        }.await()
 }
 
 /**

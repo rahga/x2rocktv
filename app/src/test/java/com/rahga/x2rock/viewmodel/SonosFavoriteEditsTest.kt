@@ -127,7 +127,7 @@ class SonosFavoriteEditsTest {
 
     private fun menu(): ServiceItemMenu {
         val notice = TransientNotice(scope)
-        return ServiceItemMenu(household, { groupId }, scope, notice, StartGuard(scope, notice)) { it.title }
+        return ServiceItemMenu(household, { groupId }, scope, notice, StartGuard(scope, notice, SharedNotice(scope))) { it.title }
     }
 
     @Test fun `the menu knows an item already a Sonos favourite, and removes it`() = runBlocking<Unit> {

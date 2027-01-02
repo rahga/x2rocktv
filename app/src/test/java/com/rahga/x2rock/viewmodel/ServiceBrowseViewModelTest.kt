@@ -4,7 +4,10 @@ import com.rahga.x2rock.store.AppleMusicSetting
 import androidx.lifecycle.SavedStateHandle
 import com.rahga.x2rock.store.PrimaryAccounts
 import com.rahga.x2rock.store.PreferredServices
+import com.rahga.x2rock.lan.EMPTY_SOAP
 import com.rahga.x2rock.lan.FakePlayer
+import com.rahga.x2rock.lan.soapAction
+import com.rahga.x2rock.lan.unknownAction
 import com.rahga.x2rock.lan.PlayerAddressBook
 import com.rahga.x2rock.lan.SonosHousehold
 import com.rahga.x2rock.lan.connectTo
@@ -63,6 +66,9 @@ class ServiceBrowseViewModelTest {
     /** Every UPnP transport request body, in order. */
     private val transport = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** Held, `AddURIToQueue` is not answered until it is let go. */
+    @Volatile private var holdAdd: java.util.concurrent.CountDownLatch? = null
+
     /** Every SMAPI request body, in order. */
     private val smapiCalls = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -90,6 +96,8 @@ class ServiceBrowseViewModelTest {
                             "<id>$ALBUM</id>" in body -> FakePlayer.fixtureText("getMetadata.plex.albumTracks.xml")
                             "<id>$EMPTY_ALBUM</id>" in body -> FakePlayer.fixtureText("getMetadata.soundcloud.emptyAlbum.xml")
                             "<id>album:refused</id>" in body -> ""
+                            "<term>long</term><index>0</index>" in body -> page(0, 2, total = 3)
+                            "<term>long</term><index>2</index>" in body -> page(2, 1, total = 3)
                             "<getMetadata" !in body -> SEARCH_ALBUM
                             "<id>root</id>" in body && emptyRoot -> EMPTY
                             "<id>root</id>" in body && refusedRoot -> ""
@@ -115,12 +123,14 @@ class ServiceBrowseViewModelTest {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (request.path == "/MusicServices/Control") MockResponse().setBody(services())
                     else {
-                        val body = request.body.readUtf8().also { transport += it }
-                        MockResponse().setBody(
-                            if ("<u:AddURIToQueue" in body) "<s:Envelope><s:Body><u:AddURIToQueueResponse><FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued>" +
-                                "<NumTracksAdded>4</NumTracksAdded><NewQueueLength>4</NewQueueLength></u:AddURIToQueueResponse></s:Body></s:Envelope>"
-                            else "<s:Envelope><s:Body><u:Resp/></s:Body></s:Envelope>"
-                        )
+                        request.body.readUtf8().also { transport += it }
+                        when (soapAction(request)) {
+                            "RemoveAllTracksFromQueue", "Seek", "SetAVTransportURI" -> MockResponse().setBody(EMPTY_SOAP)
+                            "GetMediaInfo" -> MockResponse().setBody("<s:Envelope><s:Body><u:GetMediaInfoResponse><CurrentURI>x-rincon-queue:X#0</CurrentURI></u:GetMediaInfoResponse></s:Body></s:Envelope>")
+                            "AddURIToQueue" -> MockResponse().also { holdAdd?.await(10, java.util.concurrent.TimeUnit.SECONDS) }.setBody("<s:Envelope><s:Body><u:AddURIToQueueResponse><FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued>" +
+                                "<NumTracksAdded>4</NumTracksAdded><NewQueueLength>4</NewQueueLength></u:AddURIToQueueResponse></s:Body></s:Envelope>")
+                            else -> unknownAction()
+                        }
                     }
             }
             start(InetAddress.getByName("127.0.0.1"), 0)
@@ -414,11 +424,12 @@ class ServiceBrowseViewModelTest {
         // runs inside the constructor — the order the TV crashed in.
         ready()
         val fromFavorite = ServiceBrowseViewModel(household, SavedStateHandle(mapOf(
-            "groupId" to groupId, "service" to "31:sn_14", "container" to "album:9", "title" to "ASTROWORLD", "favorite" to "84",
+            "groupId" to groupId, "service" to "31:sn_14", "container" to "album:9", "title" to "ASTROWORLD", "favorite" to "84", "kind" to "album",
         )), PrimaryAccounts(FakePreferences()), PreferredServices(FakePreferences()), AppleMusicSetting(FakePreferences(), household))
         val tracks = withTimeout(5_000) { fromFavorite.results.first { it is ServiceBrowseViewModel.Results.Found } }
         assertEquals("SICKO MODE", (tracks as ServiceBrowseViewModel.Results.Found).items.first().title)
         assertTrue(fromFavorite.playsWhole.value)
+        assertTrue("an album's tracks carry their numbers, a favourite's too", fromFavorite.numbered.value)
         assertFalse("its top is where Back leaves, for Browse", fromFavorite.back())
     }
 
@@ -525,6 +536,46 @@ class ServiceBrowseViewModelTest {
         fromFavorite.menu.playNow(ServiceItemMenu.Target.Service(fromFavorite.active.value!!, tracks.items[1])) {}
         assertEquals("2", soughtSlot())
         assertEquals(0, fake.commandsNamed("loadContent"))
+    }
+
+    /**
+     * Back while a track was "Starting…" cancelled it wherever it stood, here with the queue cleared
+     * and nothing in it yet: the room was left silent, and nothing said.
+     */
+    @Test fun `a track left by Back mid-way still starts`() = runBlocking {
+        val groupId = fake.groupId(household)
+        ready()
+        val held = java.util.concurrent.CountDownLatch(1).also { holdAdd = it }
+        val store = androidx.lifecycle.ViewModelStore()
+        val opened = androidx.lifecycle.ViewModelProvider.create(store, object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T =
+                ServiceBrowseViewModel(household, SavedStateHandle(mapOf(
+                    "groupId" to groupId, "service" to "31:sn_14", "container" to "long", "title" to "Long", "kind" to "album",
+                )), PrimaryAccounts(FakePreferences()), PreferredServices(FakePreferences()), AppleMusicSetting(FakePreferences(), household), SharedNotice(scope)) as T
+        })[ServiceBrowseViewModel::class]
+        val tracks = withTimeout(5_000) { opened.results.first { it is ServiceBrowseViewModel.Results.Found } } as ServiceBrowseViewModel.Results.Found
+        opened.select(tracks.items[1]) {}
+        withTimeout(5_000) { while (transport.none { "<u:AddURIToQueue" in it }) kotlinx.coroutines.delay(20) }
+        store.clear()
+        held.countDown()
+        assertEquals("2", soughtSlot())
+        fake.awaitCommand(5_000) { it.get("command")?.asString == "play" }
+        Unit
+    }
+
+    /** The field edited since is the next search's business, not the next page's. */
+    @Test fun `a search's next page is of what was searched, whatever the field says now`() = runBlocking {
+        viewModel.open(ready().first { it.service.id == "31" })
+        found()
+        viewModel.openSearch()
+        viewModel.setQuery("long")
+        viewModel.search()
+        withTimeout(5_000) { viewModel.results.first { (it as? ServiceBrowseViewModel.Results.Found)?.total == 3 } }
+        viewModel.setQuery("something else")
+        viewModel.loadMore()
+        val all = withTimeout(5_000) { viewModel.results.first { (it as? ServiceBrowseViewModel.Results.Found)?.items?.size == 3 } } as ServiceBrowseViewModel.Results.Found
+        assertEquals(listOf("t0", "t1", "t2"), all.items.map { it.id })
     }
 
     /** A track found by searching belongs to no list, and still plays by itself. */

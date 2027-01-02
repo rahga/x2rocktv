@@ -32,9 +32,7 @@ class FavoritesViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val presetStore: PresetStore,
     private val roomLink: PendingRoomDeepLink,
-    /** The application's: a preset outlives this screen (P-70). */
-    private val appScope: CoroutineScope = MainScope(),
-    private val shared: SharedNotice = SharedNotice(appScope),
+    private val shared: SharedNotice = SharedNotice(MainScope()),
 ) : ViewModel() {
 
     /** The room this screen plays into; the Radio screen is opened on the same one. */
@@ -64,7 +62,7 @@ class FavoritesViewModel @Inject constructor(
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private val _notice = TransientNotice(viewModelScope)
-    private val guard = StartGuard(viewModelScope, _notice)
+    private val guard = StartGuard(viewModelScope, _notice, shared)
     /** What is being started — a favourite's id, or a [playlistKey], [recentKey] or [presetKey]. */
     val loadingFavoriteId: StateFlow<String?> = guard.starting
 
@@ -74,6 +72,13 @@ class FavoritesViewModel @Inject constructor(
     /** The services this household can browse here, by [com.rahga.x2rock.smapi.LinkedService.key]. */
     private val _browsable = MutableStateFlow<Set<String>>(emptySet())
     val browsable: StateFlow<Set<String>> = _browsable.asStateFlow()
+
+    /**
+     * The read in flight, cancelled by the next: [reload] used to start a second read beside the one
+     * from opening, and whichever landed last won — the opening read could overwrite the reload's
+     * "Recently played is off" (P-99, 2026-10-23).
+     */
+    private var loadJob: Job? = null
 
     init {
         load()
@@ -102,30 +107,18 @@ class FavoritesViewModel @Inject constructor(
      * may not be the one Browse was opened from, becomes the selected room; whether the viewer is
      * taken there is the Stay pin's to say, as for everything else that starts (owner, 2026-10-23).
      *
-     * Run in the application's scope, not this screen's: Back while it was "Starting…" cancelled it
-     * wherever it stood — levels set and nothing grouped, a room pulled from its group and the rest
-     * never joined, or the rooms grouped without the favourite — and said nothing, a cancellation
-     * being nothing to say (P-70, 2026-10-23). Now it finishes, and says how it went on the shared
-     * line, which the room's pane draws, once the screen that started it has gone.
+     * It outlasts this screen, as everything [guard] starts does: cancelled by Back it stopped wherever
+     * it stood — levels set and nothing grouped, a room pulled from its group and the rest never
+     * joined, or the rooms grouped without the favourite — and said nothing (P-70, 2026-10-23).
      */
     fun applyPreset(preset: Preset, onDone: () -> Unit) {
-        val what = "start ${preset.name}"
-        startOne(presetKey(preset.id), what, onDone) {
-            val formed = appScope.async {
-                try {
-                    bringBack(preset)
-                } catch (e: Throwable) {
-                    // While this screen lives its own guard says it, where the viewer is.
-                    // Once it has gone (its scope cancelled), a preset still running says its own.
-                    if (!viewModelScope.isActive) shared.failure(what, e)
-                    throw e
-                }
-            }.await()
-            // And this screen's own presses go there too, as its header and the shared player now
-            // do: with the pin held the viewer is still here, and the next favourite pressed is
-            // for the room just started, not the one Browse was opened from (P-100).
+        guard.start(presetKey(preset.id), "start ${preset.name}", { formed: String ->
+            // This screen's own presses go there too, as its header and the shared player now do:
+            // with the pin held the viewer is still here, and the next favourite pressed is for the
+            // room just started, not the one Browse was opened from (P-100).
             room.choose(formed)
-        }
+            onDone()
+        }) { bringBack(preset) }
     }
 
     /** Brings [preset] back; answers a player of the room it formed. */
@@ -172,10 +165,10 @@ class FavoritesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { household.removeFavorite(favorite.id) }
                 .onSuccess {
-                    // A [refresh] in flight may have read the list before this, and would put the row back.
-                    loadJob?.cancel()
-                    // Dropped in place rather than read again: a reload empties the list, and focus with it.
+                    // Dropped in place: a reload empties the list, and focus with it.
                     (_uiState.value as? UiState.Success)?.let { s -> _uiState.value = s.copy(items = s.items.filterNot { it.id == favorite.id }) }
+                    // And read again: a [refresh] in flight may have read the list before this, and would put the row back.
+                    refresh()
                     _notice.post("Removed \"${favorite.name}\" from Sonos Favorites")
                 }
                 .onFailure { _notice.failure("remove ${favorite.name}", it) }
@@ -209,9 +202,9 @@ class FavoritesViewModel @Inject constructor(
      * leaves the lists as they were.
      */
     fun refresh() {
-        if (_uiState.value !is UiState.Success) return
+        val shown = _uiState.value as? UiState.Success ?: return
         loadJob?.cancel()
-        loadJob = viewModelScope.launch { attempt { read() }.onSuccess { _uiState.value = it } }
+        loadJob = viewModelScope.launch { attempt { read(shown) }.onSuccess { _uiState.value = it } }
     }
 
     fun loadFavorite(favoriteId: String, onDone: () -> Unit) =
@@ -237,13 +230,6 @@ class FavoritesViewModel @Inject constructor(
     private fun startOne(key: String, what: String, onDone: () -> Unit, block: suspend () -> Unit) =
         guard.start(key, what, { onDone() }, block)
 
-    /**
-     * The read in flight, cancelled by the next: [reload] used to start a second read beside the one
-     * from opening, and whichever landed last won — the opening read could overwrite the reload's
-     * "Recently played is off" (P-99, 2026-10-23).
-     */
-    private var loadJob: Job? = null
-
     private fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -255,7 +241,8 @@ class FavoritesViewModel @Inject constructor(
         }
     }
 
-    private suspend fun read(): UiState.Success {
+    /** The lists as they are now; a part that could not be read stays as [shown] has it. */
+    private suspend fun read(shown: UiState.Success? = null): UiState.Success {
         // Hidden, not greyed: a favourite whose service was removed cannot be played,
         // and only the Sonos app can delete or re-add it, so a row for it would be one
         // with nothing behind it. Re-add the service and they return by themselves.
@@ -265,7 +252,7 @@ class FavoritesViewModel @Inject constructor(
             val favs = async { household.favorites().let { it.copy(items = it.items.filter { f -> f.playable }) } }
             // Its own read, and allowed to fail on its own: no playlists must not mean
             // no favourites.
-            val playlists = async { runCatching { household.playlists().playlists }.getOrDefault(emptyList()) }
+            val playlists = async { runCatching { household.playlists().playlists }.getOrDefault(shown?.playlists.orEmpty()) }
             // Also its own read. With the Sonos app's Personalization off, the household
             // refuses it with ERROR_DISALLOWED_BY_POLICY — said, rather than an empty list.
             val history = async { runCatching { household.history() } }
@@ -277,10 +264,11 @@ class FavoritesViewModel @Inject constructor(
         val activeId = activeLabel?.let { group.container?.name?.let { playingFavorite(favs.items, it)?.id } }
         // Not de-duplicated by name: two "The Main Mix" in the office history are two
         // different Radio Paradise streams, with different ids.
-        val recent = history.getOrDefault(emptyList()).filter { it.playable }
         val recentNote = (history.exceptionOrNull() as? SonosCommandException)
             ?.takeIf { it.detail.startsWith("ERROR_DISALLOWED_BY_POLICY") }
             ?.let { HISTORY_OFF }
+        val recent = history.map { all -> all.filter { it.playable } }
+            .getOrElse { shown?.recent.orEmpty().takeIf { recentNote == null }.orEmpty() }
         return UiState.Success(favs.items, activeId, playlists, recent, recentNote, activeLabel)
     }
 }

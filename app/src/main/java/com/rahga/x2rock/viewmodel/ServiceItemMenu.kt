@@ -115,7 +115,7 @@ class ServiceItemMenu(
         sonosFavoriteJob?.cancel()
         sonosFavoriteJob = (target as? Target.Service)?.takeIf { it.canQueue }?.let { service ->
             scope.launch {
-                _sonosFavorite.value = runCatching { household.favoriteFor(service.linked, service.item)?.id }.getOrNull()
+                _sonosFavorite.value = attempt { household.favoriteFor(service.linked, service.item)?.id }.getOrNull()
             }
         }
         scope.launch {
@@ -139,7 +139,7 @@ class ServiceItemMenu(
 
     /** Play [target] now, in place of what the room plays — a track, or a whole album or playlist. */
     fun playNow(target: Target, onPlayed: () -> Unit) =
-        guard.start(keyOf(target), "play ${target.title}", { started -> if (started == StreamStart.SILENT) notice.post(didNotPlay(target.title)) else onPlayed() }) {
+        guard.startStream(keyOf(target), "play ${target.title}", didNotPlay(target.title), onPlayed) {
             when (target) {
                 is Target.Apple -> { household.playAppleMusic(groupId(), target.item, appleAccount()); StreamStart.PLAYING }
                 is Target.Service ->
@@ -154,14 +154,11 @@ class ServiceItemMenu(
      */
     fun queue(target: Target, next: Boolean = false) {
         if (!target.canQueue) return notice.post("\"${target.title}\" isn't something a queue can hold")
-        scope.launch {
-            runCatching {
-                when (target) {
-                    is Target.Apple -> household.queueAppleMusic(groupId(), target.item, appleAccount(), next)
-                    is Target.Service -> household.queueServiceItem(groupId(), target.linked, target.item, next)
-                }
-            }.onSuccess { notice.post(if (next) "\"${target.title}\" plays next" else "Added \"${target.title}\" to the queue") }
-                .onFailure { notice.failure("add ${target.title}", it) }
+        guard.write("add ${target.title}", { if (next) "\"${target.title}\" plays next" else "Added \"${target.title}\" to the queue" }) {
+            when (target) {
+                is Target.Apple -> household.queueAppleMusic(groupId(), target.item, appleAccount(), next)
+                is Target.Service -> household.queueServiceItem(groupId(), target.linked, target.item, next)
+            }
         }
     }
 
@@ -171,29 +168,25 @@ class ServiceItemMenu(
 
     /** Add [item] to the account's favourites in its service, or take it out. */
     fun setFavorite(linked: LinkedService, item: Item, favorite: Boolean) {
-        scope.launch {
-            val name = linked.service.name
-            runCatching { household.setServiceFavorite(linked, item, favorite) }
-                .onSuccess { notice.post(if (favorite) "Added to your $name favourites" else "Removed from your $name favourites") }
-                .onFailure { notice.failure(if (favorite) "add to $name favourites" else "remove from $name favourites", it) }
-        }
+        val name = linked.service.name
+        guard.write(
+            if (favorite) "add to $name favourites" else "remove from $name favourites",
+            { if (favorite) "Added to your $name favourites" else "Removed from your $name favourites" },
+        ) { household.setServiceFavorite(linked, item, favorite) }
     }
 
     /** Save [target] to the household's Sonos Favorites — what every controller in the house lists. */
     fun saveSonosFavorite(target: Target.Service) {
-        scope.launch {
-            runCatching { household.saveServiceFavorite(target.linked, target.item) }
-                .onSuccess { notice.post(if (it.alreadySaved) "Already in Sonos Favorites: ${it.name}" else "Saved to Sonos Favorites: ${it.name}") }
-                .onFailure { notice.failure("save ${target.title} to Sonos Favorites", it) }
-        }
+        guard.write(
+            "save ${target.title} to Sonos Favorites",
+            { if (it.alreadySaved) "Already in Sonos Favorites: ${it.name}" else "Saved to Sonos Favorites: ${it.name}" },
+        ) { household.saveServiceFavorite(target.linked, target.item) }
     }
 
     /** Take the Sonos favourite [favoriteId], which [target] is, out of the household's favourites. */
     fun removeSonosFavorite(target: Target.Service, favoriteId: String) {
-        scope.launch {
-            runCatching { household.removeFavorite(favoriteId) }
-                .onSuccess { notice.post("Removed from Sonos Favorites: ${target.title}") }
-                .onFailure { notice.failure("remove ${target.title} from Sonos Favorites", it) }
+        guard.write("remove ${target.title} from Sonos Favorites", { "Removed from Sonos Favorites: ${target.title}" }) {
+            household.removeFavorite(favoriteId)
         }
     }
 
@@ -207,10 +200,8 @@ class ServiceItemMenu(
     /** Add the track to the end of [playlist], in its service — SMAPI's `addToContainer`. */
     fun addToPlaylist(target: Target.Service, playlist: Item) {
         _picker.value = null
-        scope.launch {
-            runCatching { household.addToServicePlaylist(target.linked, target.item, playlist) }
-                .onSuccess { notice.post("Added \"${target.item.title}\" to ${playlist.title}") }
-                .onFailure { notice.failure("add ${target.item.title} to ${playlist.title}", it) }
+        guard.write("add ${target.item.title} to ${playlist.title}", { "Added \"${target.item.title}\" to ${playlist.title}" }) {
+            household.addToServicePlaylist(target.linked, target.item, playlist)
         }
     }
 

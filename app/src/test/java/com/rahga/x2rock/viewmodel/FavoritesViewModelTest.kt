@@ -95,10 +95,24 @@ class FavoritesViewModelTest {
     @Test fun `a refresh that fails leaves the list`() = runBlocking<Unit> {
         val before = withTimeout(5_000) { viewModel.uiState.first { it is FavoritesViewModel.UiState.Success } }
         fake.refuse("getFavorites")
+        fake.clearHistory()
         viewModel.refresh()
         fake.awaitCommand(5_000) { it.get("command")?.asString == "getFavorites" }
         kotlinx.coroutines.delay(300)
         assertEquals(before, viewModel.uiState.value)
+    }
+
+    /** Nor may one part of it: a playlists or history read that timed out took its whole section away. */
+    @Test fun `a refresh keeps the parts it could not read`() = runBlocking<Unit> {
+        val before = withTimeout(5_000) { viewModel.uiState.first { it is FavoritesViewModel.UiState.Success } } as FavoritesViewModel.UiState.Success
+        assertTrue(before.playlists.isNotEmpty() && before.recent.isNotEmpty())
+        fake.refuse("getPlaylists")
+        fake.refuse("getHistory")
+        fake.favorites = fake.favorites.deepCopy().apply { getAsJsonArray("items").removeAll { it.asJsonObject.get("name").asString == "Love Songs Radio" } }
+        viewModel.refresh()
+        val after = withTimeout(5_000) { viewModel.uiState.first { (it as? FavoritesViewModel.UiState.Success)?.items?.size == 1 } } as FavoritesViewModel.UiState.Success
+        assertEquals(before.playlists, after.playlists)
+        assertEquals(before.recent, after.recent)
     }
 
     @Test fun `playlists are listed after the favourites`() = runBlocking<Unit> {
@@ -212,7 +226,7 @@ class FavoritesViewModelTest {
         androidx.lifecycle.ViewModelProvider.create(store, object : androidx.lifecycle.ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : androidx.lifecycle.ViewModel> create(modelClass: kotlin.reflect.KClass<T>, extras: androidx.lifecycle.viewmodel.CreationExtras): T =
-                FavoritesViewModel(household, SavedStateHandle(mapOf("groupId" to fake.groupId(household))), presets, roomLink, scope, shared) as T
+                FavoritesViewModel(household, SavedStateHandle(mapOf("groupId" to fake.groupId(household))), presets, roomLink, shared) as T
         })[FavoritesViewModel::class]
 
     /**

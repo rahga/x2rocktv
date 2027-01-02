@@ -209,6 +209,7 @@ class AlarmsViewModelTest {
         holdUpdate = held
         viewModel.startEdit(34)
         requests.clear()
+        viewModel.setVolume(7)
         viewModel.save()
         withTimeout(5_000) { while (requests.none { it.first == "UpdateAlarm" }) delay(20) }
         viewModel.back()
@@ -224,6 +225,25 @@ class AlarmsViewModelTest {
         withTimeout(5_000) { while (requests.count { it.first == "ListAlarms" } == reads) delay(20) }
         delay(300)
         assertEquals("the alarm opened since is still open", 33, viewModel.draft.value?.editing?.id)
+    }
+
+    /** And not the same alarm opened again either: it is a change of its own, begun since. */
+    @Test fun `a save landing late leaves the same alarm opened again`() = runBlocking<Unit> {
+        ready()
+        val held = java.util.concurrent.CountDownLatch(1)
+        holdUpdate = held
+        viewModel.startEdit(34)
+        requests.clear()
+        viewModel.setVolume(7)
+        viewModel.save()
+        withTimeout(5_000) { while (requests.none { it.first == "UpdateAlarm" }) delay(20) }
+        viewModel.back()
+        viewModel.startEdit(34)
+        val reads = requests.count { it.first == "ListAlarms" }
+        held.countDown()
+        withTimeout(5_000) { while (requests.count { it.first == "ListAlarms" } == reads) delay(20) }
+        delay(300)
+        assertEquals(34, viewModel.draft.value?.editing?.id)
     }
 
     /** The same for a new alarm: Create, Back while it is out, and another new one begun (P-85). */

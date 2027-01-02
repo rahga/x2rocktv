@@ -92,7 +92,7 @@ class SearchRulesTest {
         val saavn = section("Saavn")
         val slow = section("Hype Machine")
         val quiet = section("Qobuz")
-        val start = SearchViewModel.Results(pending = 3, searched = true, waiting = listOf(saavn, slow, quiet))
+        val start = SearchViewModel.Results(searched = true, waiting = listOf(saavn, slow, quiet))
         val after = start
             .answered(saavn, Result.failure(SmapiException("Saavn sent back nothing; its account may have lapsed")), emptyList())
             .answered(slow, null, emptyList())

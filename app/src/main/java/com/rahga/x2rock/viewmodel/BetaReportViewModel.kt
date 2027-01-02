@@ -107,7 +107,7 @@ internal fun betaReport(
         val now = groupStates[group.id]
         val container = now?.container
         "- ${group.name}: ${now?.playbackState ?: "unknown"} · container type ${container?.type ?: "none"}" +
-            ", name ${container?.name ?: "none"}, service ${container?.service?.id ?: "none"}"
+            ", name ${container?.name?.let(::redactIdentifiers) ?: "none"}, service ${container?.service?.id ?: "none"}"
     }
     fun text(withCapabilities: Boolean) = buildString {
         appendLine("**What I tried, and what happened:**")

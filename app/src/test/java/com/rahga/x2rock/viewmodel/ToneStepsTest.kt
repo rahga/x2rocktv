@@ -5,6 +5,7 @@ import com.rahga.x2rock.store.PendingRoomDeepLink
 import com.rahga.x2rock.store.RoomPreferencesStore
 import com.rahga.x2rock.store.ThemeStore
 import com.rahga.x2rock.lan.unknownAction
+import com.rahga.x2rock.lan.EMPTY_SOAP
 import com.rahga.x2rock.lan.FakePlayer
 import com.rahga.x2rock.lan.soapAction
 import com.rahga.x2rock.lan.PlayerAddressBook
@@ -86,6 +87,7 @@ class ToneStepsTest {
                         "GetLEDFeedbackState" -> FakePlayer.fixtureText("GetLEDFeedbackState.xml")
                         "GetIRRepeaterState" -> FakePlayer.fixtureText("GetIRRepeaterState.xml")
                         "SetLEDFeedbackState" -> FakePlayer.fixtureText("SetLEDFeedbackState.xml")
+                        "SetBass", "SetEQ" -> EMPTY_SOAP
                         // Kitchen's SubGain reply, 2026-10-11, standing for every EQ type read here.
                         "GetEQ" -> FakePlayer.fixtureText("GetEQ.SubGain.xml")
                         // Media Room's One SL, 2026-11-05, with whatever this stand-in was last told.

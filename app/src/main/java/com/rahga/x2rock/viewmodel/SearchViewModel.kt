@@ -18,6 +18,7 @@ import com.rahga.x2rock.smapi.LinkedService
 import com.rahga.x2rock.smapi.ServiceContent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -59,6 +60,7 @@ class SearchViewModel @Inject constructor(
     private val preferredServices: PreferredServices,
     private val recentSearches: RecentSearches,
     private val appleMusic: com.rahga.x2rock.store.AppleMusicSetting,
+    private val shared: SharedNotice = SharedNotice(MainScope()),
 ) : ViewModel() {
 
     private val room = RoomTarget(household, saved)
@@ -100,8 +102,6 @@ class SearchViewModel @Inject constructor(
 
     data class Results(
         val sections: List<Section> = emptyList(),
-        /** Searches still out. */
-        val pending: Int = 0,
         /**
          * Services that answered with a refusal, by name. They used to be counted with the silent ones
          * as "didn't answer", which a lapsed Saavn account, YouTube Music's 403 and a Pandora token that
@@ -121,7 +121,10 @@ class SearchViewModel @Inject constructor(
         val leadSettled: Boolean = true,
         /** The services still out, each as the section it would be: what [sectionOrder] ranks. */
         val waiting: List<Section> = emptyList(),
-    )
+    ) {
+        /** Searches still out. */
+        val pending: Int get() = waiting.size
+    }
 
     /**
      * Kept in saved state, so a screen Android restores after reclaiming the app opens on the term
@@ -133,7 +136,7 @@ class SearchViewModel @Inject constructor(
     val results: StateFlow<Results> = _results.asStateFlow()
 
     private val _notice = TransientNotice(viewModelScope)
-    private val guard = StartGuard(viewModelScope, _notice)
+    private val guard = StartGuard(viewModelScope, _notice, shared)
     /** The hit being started, so its row can say so. */
     val starting: StateFlow<String?> = guard.starting
     val notice: StateFlow<String?> = _notice.text
@@ -180,7 +183,7 @@ class SearchViewModel @Inject constructor(
             val asks: List<Pair<Section, suspend () -> List<Hit>>> =
                 services.map { linked -> Section(linked.service.name, linked.added, emptyList(), linked.key()) to suspend { searchOne(linked, term) } } +
                     if (apple) listOf(Section("Apple Music", signedIn = true, hits = emptyList(), key = "apple") to suspend { searchApple(term) }) else emptyList()
-            _results.value = Results(pending = asks.size, searched = true, waiting = asks.map { it.first }, leadSettled = false)
+            _results.value = Results(searched = true, waiting = asks.map { it.first }, leadSettled = false)
             // At most a few services at once, per search: a household carries a hundred anonymous
             // radio services, and each search is up to two requests to every one. Its own permits,
             // so a search never waits on the one it replaced.
@@ -229,7 +232,7 @@ class SearchViewModel @Inject constructor(
         if (hit is Hit.Service && ServiceContent.opens(hit.item)) {
             return onOpen(hit.linked, hit.item)
         }
-        guard.start(hit.key, "play ${hit.title}", { started -> if (started == StreamStart.SILENT) _notice.post(didNotPlay(hit.title)) else onPlayed() }) {
+        guard.startStream(hit.key, "play ${hit.title}", didNotPlay(hit.title), onPlayed) {
             when (hit) {
                 is Hit.Apple -> { household.playAppleMusic(room.current(), hit.item, appleAccount()); StreamStart.PLAYING }
                 is Hit.Service -> household.startServiceItem(room.current(), hit.linked, hit.item)
@@ -282,7 +285,7 @@ class SearchViewModel @Inject constructor(
             else (sections + section.copy(hits = hits)).sortedWith(sectionOrder(order))
             val stillOut = waiting - section
             return copy(
-                sections = shown, pending = pending - 1,
+                sections = shown,
                 refused = if (answer?.isFailure == true) refused + section.name else refused,
                 unanswered = if (answer == null) unanswered + section.name else unanswered,
                 waiting = stillOut, leadSettled = leadSettled(shown, stillOut, order),

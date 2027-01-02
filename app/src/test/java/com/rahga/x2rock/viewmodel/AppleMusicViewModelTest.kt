@@ -147,7 +147,7 @@ class AppleMusicViewModelTest {
         fake.clearHistory()
         viewModel.play(song) {}
         val said = withTimeout(5_000) { viewModel.notice.first { it != null } }
-        assertEquals(NO_ACCOUNT, said)
+        assertEquals("Couldn't play ${song.title}: $NO_ACCOUNT", said)
         assertEquals(0, fake.commandsNamed("loadContent"))
         assertTrue(soapActions.isEmpty())
     }

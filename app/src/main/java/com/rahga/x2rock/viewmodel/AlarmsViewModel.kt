@@ -85,8 +85,6 @@ class AlarmsViewModel @Inject constructor(
     private val _notice = TransientNotice(viewModelScope)
     val notice: StateFlow<String?> = _notice.text
 
-    init { load() }
-
     private var loadJob: Job? = null
     private var createJob: Job? = null
     /** The alarms as last read, so one can be opened for editing whole. */
@@ -100,6 +98,8 @@ class AlarmsViewModel @Inject constructor(
      */
     val removeArmed: StateFlow<Boolean> = _removeArmed.asStateFlow()
     private var disarm: Job? = null
+
+    init { load() }
 
     /** Each read replaces the one before, so an older list never lands over a newer one. */
     fun load() {
@@ -131,7 +131,7 @@ class AlarmsViewModel @Inject constructor(
         .map { AlarmRoom(it, household.playerName(it)) }
         .sortedBy { it.name }
 
-    /** Moved by each draft opened, so a create that lands late closes only its own (P-85). */
+    /** Moved by each draft opened, so a write that lands late closes only its own (P-85): see [closeIfStill]. */
     private var drafts = 0
 
     fun startNew() {
@@ -219,6 +219,7 @@ class AlarmsViewModel @Inject constructor(
         val d = _draft.value ?: return
         val editing = d.editing ?: return
         val room = d.room ?: return
+        val opened = drafts
         createJob = viewModelScope.launch {
             runCatching {
                 household.editAlarm(editing.id) {
@@ -230,14 +231,11 @@ class AlarmsViewModel @Inject constructor(
                 }
             }
                 .onSuccess {
-                    closeIfStill(editing.id)
+                    closeIfStill(opened)
                     load()
                     onDone()
                 }
-                .onFailure { e ->
-                    if ((e as? UpnpRefusedException)?.upnpCode == DUPLICATE) _notice.post("${room.name} already has an alarm at ${d.time}.")
-                    else _notice.failure("change the alarm", e)
-                }
+                .onFailure { refused("change the alarm", room, d, it) }
         }
     }
 
@@ -254,21 +252,28 @@ class AlarmsViewModel @Inject constructor(
             return
         }
         disarmRemove()
+        val opened = drafts
         viewModelScope.launch {
             runCatching { household.removeAlarm(editing.id) }
-                .onSuccess { closeIfStill(editing.id) }
+                .onSuccess { closeIfStill(opened) }
                 .onFailure { _notice.failure("remove the alarm", it) }
             load()
         }
     }
 
     /**
-     * Close the alarm being changed once [id]'s write has landed — if it is still the one open. Back
-     * while the write was out, and another alarm opened since, used to be closed by it mid-change
-     * (P-85, 2026-10-23).
+     * Close the alarm open once its write has landed — if it is still the one [opened] then. Back
+     * while the write was out, and another alarm opened since, or the same one again, used to be
+     * closed by it mid-change (P-85, 2026-10-23).
      */
-    private fun closeIfStill(id: Int) {
-        if (_draft.value?.editing?.id == id) _draft.value = null
+    private fun closeIfStill(opened: Int) {
+        if (drafts == opened) _draft.value = null
+    }
+
+    /** The player's one refusal worth wording: a room has one alarm to a start time. */
+    private fun refused(what: String, room: AlarmRoom, d: AlarmDraft, e: Throwable) {
+        if ((e as? UpnpRefusedException)?.upnpCode == DUPLICATE) _notice.post("${room.name} already has an alarm at ${d.time}.")
+        else _notice.failure(what, e)
     }
 
     private fun disarmRemove() {
@@ -298,19 +303,11 @@ class AlarmsViewModel @Inject constructor(
         createJob = viewModelScope.launch {
             runCatching { household.createAlarm(alarm) }
                 .onSuccess {
-                    // Not a draft opened since, to change an alarm or make another: only this one (P-85).
-                    if (drafts == opened) _draft.value = null
+                    closeIfStill(opened)
                     load()
                     onDone()
                 }
-                .onFailure { e ->
-                    // The player's one refusal worth wording: a room has one alarm to a start time.
-                    if ((e as? UpnpRefusedException)?.upnpCode == DUPLICATE) {
-                        _notice.post("${room.name} already has an alarm at ${d.time}.")
-                    } else {
-                        _notice.failure("make the alarm", e)
-                    }
-                }
+                .onFailure { refused("make the alarm", room, d, it) }
         }
     }
 

@@ -9,6 +9,7 @@ import com.rahga.x2rock.radio.RadioDirectory
 import com.rahga.x2rock.radio.Station
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,7 @@ class RadioViewModel @Inject constructor(
     private val household: SonosHousehold,
     private val directory: RadioDirectory,
     savedStateHandle: SavedStateHandle,
+    private val shared: SharedNotice = SharedNotice(MainScope()),
 ) : ViewModel() {
 
     private val room = RoomTarget(household, savedStateHandle)
@@ -47,7 +49,7 @@ class RadioViewModel @Inject constructor(
     val stations: StateFlow<Stations> = _stations.asStateFlow()
 
     private val _notice = TransientNotice(viewModelScope)
-    private val guard = StartGuard(viewModelScope, _notice)
+    private val guard = StartGuard(viewModelScope, _notice, shared)
     /** The station being started, so its row can say so. */
     val starting: StateFlow<String?> = guard.starting
     val notice: StateFlow<String?> = _notice.text
@@ -88,9 +90,7 @@ class RadioViewModel @Inject constructor(
      * with another one press away: the directory's liveness check is days old.
      */
     fun play(station: Station, onDone: () -> Unit) =
-        guard.start(station.url, "play ${station.name}", onDone = { started ->
-            if (started == StreamStart.SILENT) _notice.post(silentNotice(station)) else onDone()
-        }) { household.playStream(room.current(), station.url, station.name) }
+        guard.startStream(station.url, "play ${station.name}", silentNotice(station), onDone) { household.playStream(room.current(), station.url, station.name) }
 
     /**
      * Play a stream by its address, named by its host as x2rock names one: a stream's path is
@@ -100,9 +100,7 @@ class RadioViewModel @Inject constructor(
     fun playUrl(input: String, onDone: () -> Unit) {
         val url = streamUrl(input) ?: return _notice.post(NOT_A_STREAM_URL)
         val name = streamName(url)
-        guard.start(url, "play $name", onDone = { started ->
-            if (started == StreamStart.SILENT) _notice.post("$name didn't play. Check the address.") else onDone()
-        }) { household.playStream(room.current(), url, name) }
+        guard.startStream(url, "play $name", "$name didn't play. Check the address.", onDone) { household.playStream(room.current(), url, name) }
     }
 }
 

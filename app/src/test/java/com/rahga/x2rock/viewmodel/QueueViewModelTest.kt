@@ -120,6 +120,17 @@ class QueueViewModelTest {
 
     // ---------------------------------------------------------------- freshness
 
+    /** Another controller mid-edit, or a slow speaker: the list on screen is this room's still, and stays. */
+    @Test fun `a re-read that fails leaves the queue on screen`() = runBlocking<Unit> {
+        val before = viewModel.uiState.value
+        upnp.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = unknownAction()
+        }
+        fake.pushPlaybackStatus(groupId, queueVersion = "9")
+        withTimeout(5_000) { viewModel.notice.first { it != null } }
+        assertEquals((before as QueueViewModel.UiState.Success).entries, (viewModel.uiState.value as? QueueViewModel.UiState.Success)?.entries)
+    }
+
     /** A playback event at the version already shown costs nothing: no browse at all. */
     @Test fun `a playback event at the same queue version reads nothing`() = runBlocking<Unit> {
         fake.pushFixture("playbackStatus", groupId)
@@ -397,6 +408,9 @@ class QueueViewModelTest {
         withTimeout(5_000) { household.groupStates.first { it[groupId]?.metadataSeen == true && it[groupId]?.queueVersion == "8" } }
         viewModel.reload()
         withTimeout(5_000) { viewModel.uiState.first { (it as? QueueViewModel.UiState.Success)?.currentTrackName == "Ironic (2015 remaster)" } }
+        // Two reads, the version's and the reload's, of two pages each. Whichever published, the other
+        // may still have a page out, which was counted against the track change (P-132).
+        withTimeout(5_000) { while (fullReads() < 4) delay(20) }
         val readsBefore = fullReads()
         fake.push("playbackMetadata:1", "metadataStatus", FakePlayer.fixtureText("event.metadataStatus.json").replace("Ironic (2015 remaster)", "Next queue track"), groupId)
         withTimeout(5_000) { household.groupStates.first { it[groupId]?.track?.name == "Next queue track" } }

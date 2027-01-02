@@ -434,6 +434,31 @@ class PlayerViewModelTest {
         assertEquals("Play to a buffering room sent something", 0, fake.commandsNamed("play"))
     }
 
+    /** A station says it cannot pause, buffering or not: the toggle is what stops it. */
+    @Test fun `a buffering station is stopped by the toggle`() = runBlocking<Unit> {
+        fake.pushPlaybackStatus(groupId, "PLAYBACK_STATE_BUFFERING", actions = mapOf("canPause" to false))
+        withTimeout(5_000) { viewModel.uiState.first { it.playbackState == "PLAYBACK_STATE_BUFFERING" && !it.actions.canPause } }
+        fake.clearHistory()
+        publisher.controls!!.pause()
+        fake.awaitCommand("togglePlayPause", 3_000)
+        assertEquals(0, fake.commandsNamed("pause"))
+    }
+
+    /** Nothing sounds yet, so the position the system is given must not have moved on. */
+    @Test fun `a buffering room is published where it was reported`() = runBlocking<Unit> {
+        val other = household.state.value.groups.first { it.id != groupId }
+        fake.pushPlaybackStatus(other.id, "PLAYBACK_STATE_BUFFERING")
+        withTimeout(5_000) { household.groupStates.first { it[other.id]?.playbackState == "PLAYBACK_STATE_BUFFERING" } }
+        val reported = household.groupState(other.id).positionMillis
+        delay(1_200)
+        viewModel.selectGroup(other.id, other.name)
+        val published = withTimeout(5_000) {
+            while (publisher.states.lastOrNull()?.playing != true) delay(20)
+            publisher.states.last()
+        }
+        assertEquals(reported, published.positionMillis)
+    }
+
     /** A hold on the volume sets an exact level, and steps still waiting are not sent after it. */
     @Test fun `an exact level is set, and waiting steps are dropped`() = runBlocking<Unit> {
         fake.pushGroupVolume(groupId, 12)

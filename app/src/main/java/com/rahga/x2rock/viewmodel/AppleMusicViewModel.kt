@@ -8,6 +8,7 @@ import com.rahga.x2rock.apple.ITunesSearch
 import com.rahga.x2rock.lan.SonosHousehold
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,7 @@ class AppleMusicViewModel @Inject constructor(
     private val household: SonosHousehold,
     private val itunes: ITunesSearch,
     savedStateHandle: SavedStateHandle,
+    private val shared: SharedNotice = SharedNotice(MainScope()),
 ) : ViewModel() {
 
     private val room = RoomTarget(household, savedStateHandle)
@@ -45,7 +47,7 @@ class AppleMusicViewModel @Inject constructor(
     val results: StateFlow<Results> = _results.asStateFlow()
 
     private val _notice = TransientNotice(viewModelScope)
-    private val guard = StartGuard(viewModelScope, _notice)
+    private val guard = StartGuard(viewModelScope, _notice, shared)
     /** The item being started, so its row can say so. */
     val starting: StateFlow<String?> = guard.starting
     val notice: StateFlow<String?> = _notice.text
@@ -54,7 +56,6 @@ class AppleMusicViewModel @Inject constructor(
     private val country = Locale.getDefault().country.ifEmpty { "US" }
 
     private var searchJob: Job? = null
-    private var account: String? = null
 
     fun setQuery(text: String) { _query.value = text }
 
@@ -81,26 +82,19 @@ class AppleMusicViewModel @Inject constructor(
 
     /** Play [item] in place of the queue. Back to the room once it plays; said here if not. */
     fun play(item: AppleMusicItem, onDone: () -> Unit) {
-        viewModelScope.launch {
-            val account = account() ?: return@launch _notice.post(NO_ACCOUNT)
-            guard.start(item.objectId, "play ${item.title}", { onDone() }) {
-                household.playAppleMusic(room.current(), item, account)
-            }
+        guard.start(item.objectId, "play ${item.title}", { onDone() }) {
+            household.playAppleMusic(room.current(), item, account())
         }
     }
 
     /** Add [item] to the end of the queue, leaving what plays alone. */
     fun queue(item: AppleMusicItem) {
-        viewModelScope.launch {
-            val account = account() ?: return@launch _notice.post(NO_ACCOUNT)
-            runCatching { household.queueAppleMusic(room.current(), item, account) }
-                .onSuccess { _notice.post("Added \"${item.title}\" to the queue") }
-                .onFailure { _notice.failure("add ${item.title}", it) }
+        guard.write("add ${item.title}", { "Added \"${item.title}\" to the queue" }) {
+            household.queueAppleMusic(room.current(), item, account())
         }
     }
 
-    /** Asked once, when first needed: what the household has played names it. */
-    private suspend fun account(): String? = account ?: household.appleMusicAccount().also { account = it }
+    private suspend fun account(): String = household.appleMusicAccount() ?: error(NO_ACCOUNT)
 }
 
 internal const val NO_ACCOUNT =

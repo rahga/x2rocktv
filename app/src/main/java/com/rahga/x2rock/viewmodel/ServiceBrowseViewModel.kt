@@ -16,6 +16,7 @@ import com.rahga.x2rock.smapi.ServiceContent
 import com.rahga.x2rock.smapi.Shelf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,7 @@ class ServiceBrowseViewModel @Inject constructor(
     private val primaryAccounts: PrimaryAccounts,
     preferredServices: PreferredServices,
     private val appleMusic: com.rahga.x2rock.store.AppleMusicSetting,
+    private val shared: SharedNotice = SharedNotice(MainScope()),
 ) : ViewModel() {
 
     private val room = RoomTarget(household, savedStateHandle)
@@ -81,8 +83,9 @@ class ServiceBrowseViewModel @Inject constructor(
 
     /** What the entry container's Play and Shuffle start, if it has them. */
     private fun entryWhole(container: String, title: String): Whole? =
-        entryFavorite?.let { Whole.Favorite(it) }
-            ?: entryTracks(container, title)?.let { Whole.Container(it) }
+        entryTracks(container, title).let { tracks ->
+            entryFavorite?.let { Whole.Favorite(it, tracks) } ?: tracks?.let { Whole.Container(it) }
+        }
 
     /** The entry container as the queue takes it, where its kind is one that holds tracks. */
     private fun entryTracks(container: String, title: String): Item? =
@@ -134,8 +137,10 @@ class ServiceBrowseViewModel @Inject constructor(
 
     /** What a container's Play and Shuffle start: a Sonos favourite, or the container itself. */
     private sealed interface Whole {
-        data class Favorite(val id: String) : Whole
-        data class Container(val item: Item) : Whole
+        /** The album or playlist whose tracks it lists, for a press on one to play on from it. */
+        val tracks: Item?
+        data class Favorite(val id: String, override val tracks: Item?) : Whole
+        data class Container(override val tracks: Item) : Whole
     }
 
     /**
@@ -146,10 +151,10 @@ class ServiceBrowseViewModel @Inject constructor(
         val id: String?,
         val title: String,
         val whole: Whole? = null,
-        /** The album or playlist this level lists the tracks of, for a press on one to play on from it. */
-        val tracksOf: Item? = (whole as? Whole.Container)?.item,
     ) {
         val isSearch get() = id == null
+        /** What a search's results are for; its next page asks for the same, whatever the field says by then. */
+        var searched: Pair<Category, String>? = null
         var results: Results = Results.Idle
         /** The row last opened from this level, for Back to land on rather than the first. */
         var opened: String? = null
@@ -209,7 +214,7 @@ class ServiceBrowseViewModel @Inject constructor(
     val numbered: StateFlow<Boolean> = _numbered.asStateFlow()
 
     private val _notice = TransientNotice(viewModelScope)
-    private val guard = StartGuard(viewModelScope, _notice)
+    private val guard = StartGuard(viewModelScope, _notice, shared)
     /** The item being started — or [WHOLE] — so its row can say so. */
     val starting: StateFlow<String?> = guard.starting
     val notice: StateFlow<String?> = _notice.text
@@ -220,7 +225,7 @@ class ServiceBrowseViewModel @Inject constructor(
 
     private val trail = ArrayDeque<Level>()
 
-    /** The service's own page, where its SMAPI root is empty — see [SonosHousehold.serviceShelves]. */
+    /** The service's own page, where it publishes one — see [SonosHousehold.serviceShelves]. */
     private var shelves: List<Shelf> = emptyList()
     private var job: Job? = null
     private var moreJob: Job? = null
@@ -234,7 +239,7 @@ class ServiceBrowseViewModel @Inject constructor(
             entry?.let { (key, container, title) ->
                 services.getOrNull()?.firstOrNull { it.key() == key }?.let { service ->
                     _active.value = service
-                    browse(container, title, entryWhole(container, title), entryTracks(container, title))
+                    browse(container, title, entryWhole(container, title))
                 }
             }
             if (entry == null) entrySearch?.let { (key, query) ->
@@ -333,6 +338,7 @@ class ServiceBrowseViewModel @Inject constructor(
         while (trail.isNotEmpty() && trail.last().isSearch.not() && trail.any { it.isSearch }) trail.removeLast()
         if (trail.lastOrNull()?.isSearch != true) trail.addLast(Level(null, "Search"))
         val level = trail.last()
+        level.searched = category to term
         show(level)
         job?.cancel()
         moreJob?.cancel()
@@ -348,9 +354,9 @@ class ServiceBrowseViewModel @Inject constructor(
     /** Open a container. [title] is what names it in the trail Back follows back out. */
     fun browse(id: String, title: String) = browse(id, title, null)
 
-    private fun browse(id: String, title: String, whole: Whole?, tracksOf: Item? = (whole as? Whole.Container)?.item) {
+    private fun browse(id: String, title: String, whole: Whole?) {
         val service = _active.value ?: return
-        val level = Level(id, title, whole, tracksOf).also { trail.addLast(it) }
+        val level = Level(id, title, whole).also { trail.addLast(it) }
         // A shelf's stations came with the page: nothing to ask for.
         shelves.getOrNull(id.removePrefix(SHELF).toIntOrNull()?.takeIf { id.startsWith(SHELF) } ?: -1)?.let { shelf ->
             show(level)
@@ -393,8 +399,8 @@ class ServiceBrowseViewModel @Inject constructor(
         moreJob = viewModelScope.launch {
             val next = attempt {
                 if (level.isSearch) {
-                    val category = _category.value ?: return@launch
-                    household.searchService(service, category, _query.value.trim(), index = shown.nextIndex)
+                    val (category, term) = level.searched ?: return@launch
+                    household.searchService(service, category, term, index = shown.nextIndex)
                 } else {
                     household.browseService(service, level.id!!, index = shown.nextIndex)
                 }
@@ -484,10 +490,11 @@ class ServiceBrowseViewModel @Inject constructor(
         val whole = trail.lastOrNull()?.whole ?: return
         val service = _active.value ?: return
         guard.start(WHOLE, "play ${trail.lastOrNull()?.title}", { onPlayed() }) {
-            if (shuffle) household.setShuffle(room.current(), true)
+            val groupId = room.current()
+            if (shuffle) household.setShuffle(groupId, true)
             when (whole) {
-                is Whole.Favorite -> household.loadFavorite(room.current(), whole.id)
-                is Whole.Container -> household.playServiceItem(room.current(), service, whole.item)
+                is Whole.Favorite -> household.loadFavorite(groupId, whole.id)
+                is Whole.Container -> household.playServiceItem(groupId, service, whole.tracks)
             }
         }
     }
@@ -514,7 +521,7 @@ class ServiceBrowseViewModel @Inject constructor(
             return
         }
         val service = _active.value ?: return
-        guard.start(item.id, "play ${item.title}", { started -> if (started == StreamStart.SILENT) _notice.post(didNotPlay(item.title)) else onPlayed() }) {
+        guard.startStream(item.id, "play ${item.title}", didNotPlay(item.title), onPlayed) {
             start(service, item)
         }
     }
@@ -525,7 +532,7 @@ class ServiceBrowseViewModel @Inject constructor(
      */
     private suspend fun start(service: LinkedService, item: Item): StreamStart {
         val level = trail.lastOrNull()
-        val container = level?.tracksOf
+        val container = level?.whole?.tracks
         val place = (level?.results as? Results.Found)?.places?.get(item.id)
         return if (container != null && place != null) household.playFromContainer(room.current(), service, container, item, place)
         else household.startServiceItem(room.current(), service, item)
@@ -569,7 +576,7 @@ class ServiceBrowseViewModel @Inject constructor(
         _returnTo.value = level.opened
         _here.value = level.id
         _playsWhole.value = playsWhole(level)
-        _numbered.value = (level.whole as? Whole.Container)?.item?.itemType.equals("album", ignoreCase = true)
+        _numbered.value = level.whole?.tracks?.itemType.equals("album", ignoreCase = true)
         _resume.value = level.resume
         _results.value = level.results
     }

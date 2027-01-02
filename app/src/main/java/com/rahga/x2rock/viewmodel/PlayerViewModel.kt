@@ -81,7 +81,6 @@ data class PlayerUiState(
     val isMuted: Boolean = false,
     val shuffle: Boolean = false,
     val repeat: String = RepeatModes.NONE,
-    val crossfade: Boolean = false,
     /** What the current source permits — which controls exist at all. */
     val actions: PlaybackActions = PlaybackActions(),
     /** A station rather than a queue: decides the artwork, not the controls. */
@@ -342,7 +341,6 @@ class PlayerViewModel @Inject constructor(
                     volumeFixed = state.volume?.fixed ?: false,
                     shuffle = state.playMode.shuffle,
                     repeat = state.playMode.repeat,
-                    crossfade = state.playMode.crossfade,
                     actions = state.actions,
                     isRadio = state.isRadio,
                     canSaveFavorite = !householdState.upnpOff && !state.onTvInput && !state.isRadio &&
@@ -896,11 +894,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun updatePlayMode(transform: (PlayModeState) -> PlayModeState) {
         val groupId = _groupId.value ?: return
-        val current = PlayModeState(
-            repeat = uiState.value.repeat,
-            shuffle = uiState.value.shuffle,
-            crossfade = uiState.value.crossfade,
-        )
+        val current = household.groupState(groupId).playMode
         viewModelScope.launch {
             runCatching { household.setPlayMode(groupId, transform(current)) }
                 .onFailure { notice.failure("change the play mode", it) }
